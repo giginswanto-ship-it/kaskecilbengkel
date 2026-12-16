@@ -18,10 +18,60 @@ const BANK_TRANSACTIONS_KEY = 'bank_mandiri_transactions_v1';
 const BANK_SETTINGS_KEY = 'bank_mandiri_settings_v1';
 
 // State variables
-let currentPeriodFilter = 'all'; // 'all', 'this_month', 'today'
+let currentPeriodFilter = 'all'; // 'all', 'this_month', 'today', 'month'
+let currentSelectedMonth = ''; // 'YYYY-MM'
 let currentSearchQuery = '';
 let currentOwnerFilter = 'all'; // 'all', 'approved', 'pending', 'rejected'
 let activeTab = 'restok'; // 'restok', 'penarikan', 'inflow'
+
+const BULAN_INDO = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+function formatMonthIndo(yyyyMm) {
+  if (!yyyyMm || !/^\d{4}-\d{2}$/.test(yyyyMm)) return yyyyMm || '-';
+  const [y, m] = yyyyMm.split('-');
+  const idx = parseInt(m, 10) - 1;
+  return `${BULAN_INDO[idx] || m} ${y}`;
+}
+
+function hasRealMasukValue(r) {
+  return r && r.realMasukRekening !== null && r.realMasukRekening !== undefined && r.realMasukRekening !== '' && !isNaN(Number(r.realMasukRekening));
+}
+
+function getRecordInflowMetrics(r) {
+  const tf = Number(r?.transferMandiri) || 0;
+  const edc = Number(r?.cardEdc) || 0;
+  const subtotal = tf + edc;
+  const hasReal = hasRealMasukValue(r);
+  const realMasuk = hasReal ? Number(r.realMasukRekening) : null;
+  // Rumus: Potongan EDC = Card/EDC - Real Masuk Rekening
+  const potonganBank = hasReal ? (edc - realMasuk) : 0;
+  const potonganPct = (hasReal && edc > 0) ? (potonganBank / edc) * 100 : 0;
+  // Efektif masuk rekening = Transfer Mandiri + (Real Masuk Rekening jika diinput, else Card/EDC)
+  const effectiveInflow = tf + (hasReal ? realMasuk : edc);
+  return { tf, edc, subtotal, hasReal, realMasuk, potonganBank, potonganPct, effectiveInflow };
+}
+
+function saveKasRecords(records) {
+  try {
+    localStorage.setItem(KAS_STORAGE_KEY, JSON.stringify(records));
+  } catch (e) {
+    console.error('Error saving kas records:', e);
+  }
+}
+
+function syncKasRecordToServer(record) {
+  if (typeof window === 'undefined' || !window.location || !window.location.protocol.startsWith('http')) {
+    return;
+  }
+  fetch('/api/records', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(record)
+  }).catch(err => console.warn('Sync record to /api/records error:', err));
+}
 
 // Utility: Format Rupiah
 function formatRupiah(number) {
@@ -264,13 +314,25 @@ async function syncFromKasirAndDatabase() {
   let mergedKas = [...currentKas];
   if (sourceKas && sourceKas.length > 0) {
     sourceKas.forEach(item => {
-      const exists = mergedKas.some(k => k.id === item.id || (k.tanggal === item.tanggal && k.tanggal));
-      if (!exists) {
+      const idx = mergedKas.findIndex(k => k.id === item.id || (k.tanggal === item.tanggal && k.tanggal));
+      if (idx === -1) {
         mergedKas.push(item);
+      } else if (hasRealMasukValue(item)) {
+        const localRec = mergedKas[idx];
+        const localTime = localRec.realMasukUpdatedAt || '';
+        const serverTime = item.realMasukUpdatedAt || '';
+        if (!hasRealMasukValue(localRec) || (serverTime && serverTime > localTime)) {
+          mergedKas[idx] = {
+            ...localRec,
+            realMasukRekening: Number(item.realMasukRekening),
+            potonganBankEdc: item.potonganBankEdc,
+            realMasukUpdatedAt: item.realMasukUpdatedAt || new Date().toISOString()
+          };
+        }
       }
     });
     mergedKas.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
-    localStorage.setItem(KAS_STORAGE_KEY, JSON.stringify(mergedKas));
+    saveKasRecords(mergedKas);
   }
 
   const currentBank = getBankTransactions();
@@ -327,7 +389,63 @@ function isDateInPeriod(dateStr, period) {
   if (period === 'this_month') {
     return dateStr.startsWith(thisMonthPrefix);
   }
+  if (period === 'month' && currentSelectedMonth) {
+    return dateStr.startsWith(currentSelectedMonth);
+  }
   return true;
+}
+
+function populateMonthFilterOptions() {
+  const selectEl = document.getElementById('filterBankMonth');
+  if (!selectEl) return;
+
+  const monthSet = new Set();
+  getKasRecords().forEach(r => {
+    if (r.tanggal && r.tanggal.length >= 7) monthSet.add(r.tanggal.slice(0, 7));
+  });
+  getBankTransactions().forEach(tx => {
+    if (tx.tanggal && tx.tanggal.length >= 7) monthSet.add(tx.tanggal.slice(0, 7));
+  });
+
+  const sortedMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+  const prevVal = currentPeriodFilter === 'month' ? currentSelectedMonth : '';
+
+  selectEl.innerHTML = '<option value="">Pilih Bulan...</option>' +
+    sortedMonths.map(m => `<option value="${m}">${formatMonthIndo(m)}</option>`).join('');
+
+  if (prevVal && sortedMonths.includes(prevVal)) {
+    selectEl.value = prevVal;
+  } else {
+    selectEl.value = '';
+  }
+}
+
+function selectMonthFilter(yyyyMm) {
+  const selectEl = document.getElementById('filterBankMonth');
+  if (!yyyyMm || (currentPeriodFilter === 'month' && currentSelectedMonth === yyyyMm)) {
+    // Reset to Semua Data
+    currentPeriodFilter = 'all';
+    currentSelectedMonth = '';
+    if (selectEl) selectEl.value = '';
+    document.querySelectorAll('.btn-filter-period').forEach(b => {
+      if (b.dataset.period === 'all') {
+        b.classList.add('bg-white', 'text-blue-900', 'shadow-sm');
+        b.classList.remove('text-slate-600');
+      } else {
+        b.classList.remove('bg-white', 'text-blue-900', 'shadow-sm');
+        b.classList.add('text-slate-600');
+      }
+    });
+  } else {
+    currentPeriodFilter = 'month';
+    currentSelectedMonth = yyyyMm;
+    if (selectEl) selectEl.value = yyyyMm;
+    document.querySelectorAll('.btn-filter-period').forEach(b => {
+      b.classList.remove('bg-white', 'text-blue-900', 'shadow-sm');
+      b.classList.add('text-slate-600');
+    });
+  }
+  renderAllViews();
 }
 
 // -------------------------------------------------------------
@@ -344,10 +462,33 @@ function recalculateBankLedger() {
   const filteredTxs = allTxs.filter(tx => isDateInPeriod(tx.tanggal, currentPeriodFilter));
   const filteredKas = kasRecords.filter(rec => isDateInPeriod(rec.tanggal, currentPeriodFilter));
 
-  // 1. Calculate Non-Cash Inflow from Kasir
-  const sumTransferMandiri = filteredKas.reduce((sum, r) => sum + (Number(r.transferMandiri) || 0), 0);
-  const sumCardEdc = filteredKas.reduce((sum, r) => sum + (Number(r.cardEdc) || 0), 0);
-  const totalInflowKasir = sumTransferMandiri + sumCardEdc;
+  // 1. Calculate Non-Cash Inflow from Kasir & Real Bank Settlement (EDC Fee Reconciliation)
+  let sumTransferMandiri = 0;
+  let sumCardEdc = 0;
+  let sumRealMasuk = 0;
+  let reconciledCount = 0;
+  let reconciledEdc = 0;
+  let reconciledSubtotal = 0;
+  let totalPotonganBank = 0;
+  let totalEffectiveInflow = 0;
+
+  filteredKas.forEach(r => {
+    const m = getRecordInflowMetrics(r);
+    sumTransferMandiri += m.tf;
+    sumCardEdc += m.edc;
+    totalEffectiveInflow += m.effectiveInflow;
+    if (m.hasReal) {
+      reconciledCount++;
+      sumRealMasuk += m.realMasuk;
+      reconciledEdc += m.edc;
+      reconciledSubtotal += m.subtotal;
+      totalPotonganBank += m.potonganBank;
+    }
+  });
+
+  const totalNonTunaiKasir = sumTransferMandiri + sumCardEdc;
+  const totalInflowKasir = totalEffectiveInflow;
+  const potonganPct = (reconciledCount > 0 && reconciledEdc > 0) ? (totalPotonganBank / reconciledEdc) * 100 : 0;
 
   // 2. Calculate Restok Bahan (Pembelian Bahan)
   const restokList = filteredTxs.filter(tx => tx.type === 'restok');
@@ -359,7 +500,7 @@ function recalculateBankLedger() {
 
   // 4. Total Outflow & Perkiraan Saldo Bank Mandiri
   const totalOutflowBank = totalRestokBahan + totalPenarikanLain;
-  const perkiraanSaldoBank = saldoAwal + totalInflowKasir - totalOutflowBank;
+  const perkiraanSaldoBank = saldoAwal + totalEffectiveInflow - totalOutflowBank;
 
   // Pending validation count
   const pendingCount = filteredTxs.filter(tx => tx.statusOwner === 'pending').length;
@@ -372,19 +513,95 @@ function recalculateBankLedger() {
   if (elSaldoAwal) elSaldoAwal.innerText = formatRupiah(saldoAwal);
 
   const elInflowBadge = document.getElementById('cardInflowBadge');
-  if (elInflowBadge) elInflowBadge.innerText = `+${formatRupiah(totalInflowKasir)}`;
+  if (elInflowBadge) elInflowBadge.innerText = `+${formatRupiah(totalEffectiveInflow)}`;
 
   const elOutflowBadge = document.getElementById('cardOutflowBadge');
   if (elOutflowBadge) elOutflowBadge.innerText = `-${formatRupiah(totalOutflowBank)}`;
 
+  const elPotonganBadge = document.getElementById('cardPotonganBankBadge');
+  if (elPotonganBadge) {
+    if (reconciledCount > 0 && totalPotonganBank !== 0) {
+      elPotonganBadge.classList.remove('hidden');
+      const sign = totalPotonganBank > 0 ? '-' : '+';
+      elPotonganBadge.innerText = `Pot. EDC: ${sign}${formatRupiah(Math.abs(totalPotonganBank))}`;
+    } else {
+      elPotonganBadge.classList.add('hidden');
+    }
+  }
+
   const elPenerimaanKasir = document.getElementById('cardTotalPenerimaanKasir');
-  if (elPenerimaanKasir) elPenerimaanKasir.innerText = formatRupiah(totalInflowKasir);
+  if (elPenerimaanKasir) elPenerimaanKasir.innerText = formatRupiah(totalNonTunaiKasir);
 
   const elSubTransfer = document.getElementById('cardSubTransferMandiri');
   if (elSubTransfer) elSubTransfer.innerText = formatRupiah(sumTransferMandiri);
 
   const elSubEdc = document.getElementById('cardSubCardEdc');
   if (elSubEdc) elSubEdc.innerText = formatRupiah(sumCardEdc);
+
+  const elSubRealMasuk = document.getElementById('cardSubRealMasuk');
+  if (elSubRealMasuk) {
+    elSubRealMasuk.innerText = reconciledCount > 0
+      ? `${formatRupiah(sumRealMasuk)} (${reconciledCount}/${filteredKas.length} hr)`
+      : 'Belum diinput';
+  }
+
+  const elSubPotongan = document.getElementById('cardSubPotonganBank');
+  if (elSubPotongan) {
+    if (reconciledCount === 0) {
+      elSubPotongan.innerText = 'Rp 0';
+      elSubPotongan.className = 'text-slate-400 font-bold';
+    } else if (totalPotonganBank > 0) {
+      elSubPotongan.innerText = `-${formatRupiah(totalPotonganBank)} (${potonganPct.toFixed(2)}%)`;
+      elSubPotongan.className = 'text-rose-700 font-extrabold';
+    } else if (totalPotonganBank < 0) {
+      elSubPotongan.innerText = `+${formatRupiah(Math.abs(totalPotonganBank))} (Lebih)`;
+      elSubPotongan.className = 'text-blue-700 font-extrabold';
+    } else {
+      elSubPotongan.innerText = 'Rp 0 (Pas)';
+      elSubPotongan.className = 'text-emerald-700 font-extrabold';
+    }
+  }
+
+  // Update Tab 3 KPI Strip
+  const elKpiNonTunai = document.getElementById('inflowKpiNonTunai');
+  if (elKpiNonTunai) elKpiNonTunai.innerText = formatRupiah(totalNonTunaiKasir);
+  const elKpiNonTunaiSub = document.getElementById('inflowKpiNonTunaiSub');
+  if (elKpiNonTunaiSub) elKpiNonTunaiSub.innerText = `TF: ${formatRupiah(sumTransferMandiri)} • EDC: ${formatRupiah(sumCardEdc)}`;
+
+  const elKpiRealMasuk = document.getElementById('inflowKpiRealMasuk');
+  if (elKpiRealMasuk) elKpiRealMasuk.innerText = reconciledCount > 0 ? formatRupiah(sumRealMasuk) : 'Rp 0';
+  const elKpiRealMasukSub = document.getElementById('inflowKpiRealMasukSub');
+  if (elKpiRealMasukSub) elKpiRealMasukSub.innerText = `${reconciledCount} dari ${filteredKas.length} hari sudah diinput manual`;
+
+  const elKpiPotongan = document.getElementById('inflowKpiPotonganBank');
+  if (elKpiPotongan) {
+    if (totalPotonganBank > 0) {
+      elKpiPotongan.innerText = `-${formatRupiah(totalPotonganBank)}`;
+      elKpiPotongan.className = 'text-lg font-black text-rose-700 mt-1';
+    } else if (totalPotonganBank < 0) {
+      elKpiPotongan.innerText = `+${formatRupiah(Math.abs(totalPotonganBank))}`;
+      elKpiPotongan.className = 'text-lg font-black text-blue-700 mt-1';
+    } else {
+      elKpiPotongan.innerText = 'Rp 0';
+      elKpiPotongan.className = 'text-lg font-black text-emerald-700 mt-1';
+    }
+  }
+  const elKpiPotonganSub = document.getElementById('inflowKpiPotonganBankSub');
+  if (elKpiPotonganSub) {
+    elKpiPotonganSub.innerText = reconciledCount > 0
+      ? `Rata-rata ${Math.abs(potonganPct).toFixed(2)}% dari transaksi EDC (${reconciledCount} hari terinput)`
+      : 'Belum ada input real masuk rekening';
+  }
+
+  const elKpiEfektif = document.getElementById('inflowKpiEfektifMasuk');
+  if (elKpiEfektif) elKpiEfektif.innerText = formatRupiah(totalEffectiveInflow);
+  const elKpiEfektifSub = document.getElementById('inflowKpiEfektifMasukSub');
+  if (elKpiEfektifSub) {
+    const belumCount = filteredKas.length - reconciledCount;
+    elKpiEfektifSub.innerText = belumCount > 0
+      ? `Transfer + Real EDC (${reconciledCount} hr) + Est. EDC (${belumCount} hr)`
+      : `Transfer Mandiri + Real Masuk EDC (${reconciledCount} hr)`;
+  }
 
   const elTotalRestok = document.getElementById('cardTotalRestokBahan');
   if (elTotalRestok) elTotalRestok.innerText = formatRupiah(totalRestokBahan);
@@ -411,7 +628,7 @@ function recalculateBankLedger() {
 
   // Update Bottom Summary Strip
   const elSumInflow = document.getElementById('summaryTotalInflow');
-  if (elSumInflow) elSumInflow.innerText = `+${formatRupiah(totalInflowKasir)}`;
+  if (elSumInflow) elSumInflow.innerText = `+${formatRupiah(totalEffectiveInflow)}`;
 
   const elSumOutflow = document.getElementById('summaryTotalOutflow');
   if (elSumOutflow) elSumOutflow.innerText = `-${formatRupiah(totalOutflowBank)}`;
@@ -436,6 +653,13 @@ function recalculateBankLedger() {
     saldoAwal,
     sumTransferMandiri,
     sumCardEdc,
+    totalNonTunaiKasir,
+    sumRealMasuk,
+    reconciledCount,
+    reconciledEdc,
+    totalPotonganBank,
+    potonganPct,
+    totalEffectiveInflow,
     totalInflowKasir,
     totalRestokBahan,
     totalPenarikanLain,
@@ -691,13 +915,207 @@ function renderPenarikanTable() {
   attachTableEvents(tbody);
 }
 
-// 3. Render Tabel Penerimaan Kasir (Transfer Mandiri + Card EDC)
-function renderInflowTable() {
-  const tbody = document.getElementById('tableBodyInflow');
-  const tfoot = document.getElementById('tableFootInflow');
-  const emptyNotice = document.getElementById('emptyInflowNotice');
+// Helper: Compute monthly summary of Non-Cash Inflow & EDC Bank Fee
+function computeMonthlyInflowSummary(kasRecords) {
+  const monthMap = {};
+  (kasRecords || []).forEach(r => {
+    const mKey = (r.tanggal || '').slice(0, 7);
+    if (!mKey || !/^\d{4}-\d{2}$/.test(mKey)) return;
+    if (!monthMap[mKey]) {
+      monthMap[mKey] = {
+        monthKey: mKey,
+        monthLabel: formatMonthIndo(mKey),
+        totalDays: 0,
+        reconciledDays: 0,
+        totalTransfer: 0,
+        totalEdc: 0,
+        totalNonTunai: 0,
+        totalRealMasuk: 0,
+        totalEffectiveInflow: 0,
+        reconciledEdc: 0,
+        totalPotonganBank: 0
+      };
+    }
+    const bucket = monthMap[mKey];
+    const m = getRecordInflowMetrics(r);
+    bucket.totalDays += 1;
+    bucket.totalTransfer += m.tf;
+    bucket.totalEdc += m.edc;
+    bucket.totalNonTunai += m.subtotal;
+    bucket.totalEffectiveInflow += m.effectiveInflow;
+    if (m.hasReal) {
+      bucket.reconciledDays += 1;
+      bucket.totalRealMasuk += m.realMasuk;
+      bucket.reconciledEdc += m.edc;
+      bucket.totalPotonganBank += m.potonganBank;
+    }
+  });
+
+  return Object.values(monthMap)
+    .sort((a, b) => b.monthKey.localeCompare(a.monthKey))
+    .map(b => {
+      b.potonganPct = (b.reconciledDays > 0 && b.reconciledEdc > 0) ? (b.totalPotonganBank / b.reconciledEdc) * 100 : 0;
+      return b;
+    });
+}
+
+function renderMonthlyEdcFeeTable() {
+  const tbody = document.getElementById('tableBodyMonthlyEdcFee');
+  const tfoot = document.getElementById('tableFootMonthlyEdcFee');
   if (!tbody) return;
 
+  const monthlyList = computeMonthlyInflowSummary(getKasRecords());
+  tbody.innerHTML = '';
+  if (tfoot) tfoot.innerHTML = '';
+
+  if (monthlyList.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="py-4 px-3 text-center text-slate-400 italic">Belum ada data kas harian untuk direkap per bulan.</td></tr>';
+    return;
+  }
+
+  let grandDays = 0;
+  let grandReconciled = 0;
+  let grandTf = 0;
+  let grandEdc = 0;
+  let grandEfektif = 0;
+  let grandReal = 0;
+  let grandRecEdc = 0;
+  let grandPotongan = 0;
+
+  monthlyList.forEach(m => {
+    grandDays += m.totalDays;
+    grandReconciled += m.reconciledDays;
+    grandTf += m.totalTransfer;
+    grandEdc += m.totalEdc;
+    grandEfektif += m.totalEffectiveInflow;
+    grandReal += m.totalRealMasuk;
+    grandRecEdc += m.reconciledEdc;
+    grandPotongan += m.totalPotonganBank;
+
+    const isSelected = currentPeriodFilter === 'month' && currentSelectedMonth === m.monthKey;
+    const tr = document.createElement('tr');
+    tr.className = isSelected
+      ? 'bg-blue-50/90 border-b border-blue-200'
+      : 'hover:bg-amber-50/40 transition border-b border-slate-100';
+
+    let potonganHtml = '<span class="text-slate-400 italic font-normal">Belum diinput</span>';
+    if (m.reconciledDays > 0) {
+      if (m.totalPotonganBank > 0) {
+        potonganHtml = `
+          <div class="font-black text-rose-700">-${formatRupiah(m.totalPotonganBank)}</div>
+          <div class="text-[10px] font-bold text-rose-600/90">${m.potonganPct.toFixed(2)}% dari EDC</div>
+        `;
+      } else if (m.totalPotonganBank < 0) {
+        potonganHtml = `
+          <div class="font-black text-blue-700">+${formatRupiah(Math.abs(m.totalPotonganBank))}</div>
+          <div class="text-[10px] font-bold text-blue-600">Lebih dari Kasir</div>
+        `;
+      } else {
+        potonganHtml = '<span class="font-extrabold text-emerald-700">Rp 0 (Pas)</span>';
+      }
+    }
+
+    const progressBadgeClass = m.reconciledDays === m.totalDays && m.totalDays > 0
+      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+      : (m.reconciledDays > 0 ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-600 border-slate-200');
+
+    tr.innerHTML = `
+      <td class="py-2.5 px-3 font-extrabold text-slate-800 whitespace-nowrap">
+        <i class="fa-regular fa-calendar-days text-amber-600 mr-1.5"></i>${m.monthLabel}
+        ${isSelected ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-black uppercase">Aktif</span>' : ''}
+      </td>
+      <td class="py-2.5 px-3 text-center whitespace-nowrap">
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${progressBadgeClass}">
+          ${m.reconciledDays} / ${m.totalDays} hari
+        </span>
+      </td>
+      <td class="py-2.5 px-3 text-right font-semibold text-blue-800 whitespace-nowrap">${formatRupiah(m.totalTransfer)}</td>
+      <td class="py-2.5 px-3 text-right font-bold text-indigo-900 bg-indigo-50/40 whitespace-nowrap">${formatRupiah(m.totalEdc)}</td>
+      <td class="py-2.5 px-3 text-right font-extrabold text-emerald-900 bg-emerald-50/40 whitespace-nowrap">
+        ${m.reconciledDays > 0 ? formatRupiah(m.totalRealMasuk) : '<span class="text-slate-400 font-normal italic">-</span>'}
+      </td>
+      <td class="py-2.5 px-3 text-right bg-rose-50/40 whitespace-nowrap">${potonganHtml}</td>
+      <td class="py-2.5 px-3 text-right font-bold text-blue-950 bg-blue-50/40 whitespace-nowrap">${formatRupiah(m.totalEffectiveInflow)}</td>
+      <td class="py-2.5 px-3 text-center whitespace-nowrap">
+        <button type="button" onclick="selectMonthFilter('${m.monthKey}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${isSelected ? 'bg-blue-700 text-white border-blue-700 hover:bg-blue-800' : 'bg-white hover:bg-blue-50 text-blue-800 border-blue-200'}">
+          ${isSelected ? '<i class="fa-solid fa-xmark mr-1"></i>Tampilkan Semua' : '<i class="fa-solid fa-filter mr-1"></i>Lihat Bulan'}
+        </button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  if (tfoot) {
+    const grandPct = (grandReconciled > 0 && grandRecEdc > 0) ? (grandPotongan / grandRecEdc) * 100 : 0;
+    const grandPotonganText = grandReconciled === 0
+      ? 'Rp 0'
+      : (grandPotongan > 0 ? `-${formatRupiah(grandPotongan)} (${grandPct.toFixed(2)}%)` : (grandPotongan < 0 ? `+${formatRupiah(Math.abs(grandPotongan))}` : 'Rp 0 (Pas)'));
+
+    tfoot.innerHTML = `
+      <tr>
+        <td class="py-2.5 px-3 font-extrabold text-slate-900 uppercase text-[11px]">Total Semua Bulan (${monthlyList.length} Bln)</td>
+        <td class="py-2.5 px-3 text-center text-[11px] font-bold text-slate-700">${grandReconciled} / ${grandDays} hr</td>
+        <td class="py-2.5 px-3 text-right font-bold text-blue-900 whitespace-nowrap">${formatRupiah(grandTf)}</td>
+        <td class="py-2.5 px-3 text-right font-bold text-indigo-950 whitespace-nowrap bg-indigo-100/60">${formatRupiah(grandEdc)}</td>
+        <td class="py-2.5 px-3 text-right font-black text-emerald-900 whitespace-nowrap bg-emerald-100/60">${grandReconciled > 0 ? formatRupiah(grandReal) : '-'}</td>
+        <td class="py-2.5 px-3 text-right font-black ${grandPotongan > 0 ? 'text-rose-700' : 'text-emerald-800'} whitespace-nowrap bg-rose-100/60">${grandPotonganText}</td>
+        <td class="py-2.5 px-3 text-right font-black text-blue-950 whitespace-nowrap bg-blue-100/60">${formatRupiah(grandEfektif)}</td>
+        <td class="py-2.5 px-3 text-center text-[10px] text-amber-900 font-bold">Akumulasi</td>
+      </tr>
+    `;
+  }
+}
+
+function buildPotonganCellHtml(m) {
+  if (!m.hasReal) {
+    return '<span class="text-[11px] text-slate-400 italic">Belum diinput</span>';
+  }
+  if (m.potonganBank > 0) {
+    const pctLabel = m.edc > 0 ? `${m.potonganPct.toFixed(2)}% EDC` : `${m.potonganPct.toFixed(2)}%`;
+    return `
+      <div class="font-black text-rose-700">-${formatRupiah(m.potonganBank)}</div>
+      <div class="text-[10px] font-bold text-rose-600/90">${pctLabel}</div>
+    `;
+  }
+  if (m.potonganBank < 0) {
+    return `
+      <div class="font-black text-blue-700">+${formatRupiah(Math.abs(m.potonganBank))}</div>
+      <div class="text-[10px] font-bold text-blue-600">Lebih dari EDC</div>
+    `;
+  }
+  return '<div class="font-extrabold text-emerald-700">Rp 0</div><div class="text-[10px] text-emerald-600 font-semibold">Pas / 0%</div>';
+}
+
+function buildInflowStatusHtml(m) {
+  if (!m.hasReal) {
+    return `
+      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-300">
+        <i class="fa-regular fa-clock text-slate-500 mr-0.5"></i> Belum Input Real
+      </span>
+    `;
+  }
+  if (m.potonganBank > 0) {
+    return `
+      <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+        <i class="fa-solid fa-scissors text-rose-600 mr-0.5"></i> Potongan EDC
+      </span>
+    `;
+  }
+  if (m.potonganBank < 0) {
+    return `
+      <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-300">
+        <i class="fa-solid fa-arrow-up text-blue-600 mr-0.5"></i> Lebih di Bank
+      </span>
+    `;
+  }
+  return `
+    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+      <i class="fa-solid fa-check-double text-emerald-600 mr-0.5"></i> Sesuai Rekening
+    </span>
+  `;
+}
+
+function getFilteredInflowList() {
   const kasRecords = getKasRecords();
   let list = kasRecords.filter(rec => isDateInPeriod(rec.tanggal, currentPeriodFilter));
 
@@ -709,6 +1127,170 @@ function renderInflowTable() {
       (r.catatan || '').toLowerCase().includes(q)
     );
   }
+  return list;
+}
+
+function renderInflowFooter() {
+  const tfoot = document.getElementById('tableFootInflow');
+  if (!tfoot) return;
+
+  const list = getFilteredInflowList();
+  if (list.length === 0) {
+    tfoot.innerHTML = '';
+    return;
+  }
+
+  let totalTransfer = 0;
+  let totalEdc = 0;
+  let totalEfektif = 0;
+  let totalRealMasuk = 0;
+  let reconciledCount = 0;
+  let reconciledEdc = 0;
+  let totalPotongan = 0;
+
+  list.forEach(r => {
+    const m = getRecordInflowMetrics(r);
+    totalTransfer += m.tf;
+    totalEdc += m.edc;
+    totalEfektif += m.effectiveInflow;
+    if (m.hasReal) {
+      reconciledCount++;
+      totalRealMasuk += m.realMasuk;
+      reconciledEdc += m.edc;
+      totalPotongan += m.potonganBank;
+    }
+  });
+
+  const pct = (reconciledCount > 0 && reconciledEdc > 0) ? (totalPotongan / reconciledEdc) * 100 : 0;
+  const periodTitle = currentPeriodFilter === 'month' && currentSelectedMonth
+    ? formatMonthIndo(currentSelectedMonth)
+    : (currentPeriodFilter === 'this_month' ? 'Bulan Ini' : (currentPeriodFilter === 'today' ? 'Hari Ini' : 'Semua Periode'));
+
+  const potonganFooterHtml = reconciledCount === 0
+    ? '<span class="text-slate-500 font-bold text-xs">Rp 0</span>'
+    : (totalPotongan > 0
+      ? `<div class="text-rose-700 font-black text-sm">-${formatRupiah(totalPotongan)}</div><div class="text-[10px] font-bold text-rose-600">${pct.toFixed(2)}% dari EDC</div>`
+      : (totalPotongan < 0
+        ? `<div class="text-blue-700 font-black text-sm">+${formatRupiah(Math.abs(totalPotongan))}</div><div class="text-[10px] font-bold text-blue-600">Lebih</div>`
+        : '<div class="text-emerald-700 font-black text-sm">Rp 0</div><div class="text-[10px] text-emerald-600">Pas</div>'));
+
+  tfoot.innerHTML = `
+    <tr>
+      <td colspan="3" class="py-2.5 px-2.5 text-right uppercase tracking-wider font-extrabold text-blue-950 text-[11px]">
+        TOTAL (${periodTitle} • ${list.length} Hari):
+      </td>
+      <td class="py-2.5 px-2.5 text-right font-bold text-blue-900 border-l border-blue-200 whitespace-nowrap">
+        ${formatRupiah(totalTransfer)}
+      </td>
+      <td class="py-2.5 px-2.5 text-right font-bold text-indigo-950 border-l border-indigo-200 whitespace-nowrap bg-indigo-100/60">
+        ${formatRupiah(totalEdc)}
+      </td>
+      <td class="py-2.5 px-2.5 text-right font-black text-emerald-950 text-sm border-l border-emerald-200 whitespace-nowrap bg-emerald-100/70">
+        <div>${reconciledCount > 0 ? formatRupiah(totalRealMasuk) : 'Rp 0'}</div>
+        <div class="text-[10px] font-bold text-emerald-700">${reconciledCount}/${list.length} hari terinput</div>
+      </td>
+      <td class="py-2.5 px-2.5 text-right border-l border-rose-200 whitespace-nowrap bg-rose-100/70">
+        ${potonganFooterHtml}
+      </td>
+      <td class="py-2.5 px-2.5 text-right font-black text-blue-950 text-sm border-l border-blue-200 whitespace-nowrap bg-blue-100/80">
+        ${formatRupiah(totalEfektif)}
+      </td>
+      <td colspan="2" class="py-2.5 px-2.5 text-center text-[10px] text-blue-900 font-bold border-l border-blue-200">
+        TF + Real EDC
+      </td>
+    </tr>
+  `;
+}
+
+function saveRealMasukForRecord(recordId, rawValStr, options = {}) {
+  const { showToast = false, clear = false, rowEl = null } = options;
+  const records = getKasRecords();
+  const idx = records.findIndex(r => r.id === recordId);
+  if (idx === -1) return false;
+
+  const rec = records[idx];
+  const trimmed = (rawValStr === null || rawValStr === undefined) ? '' : String(rawValStr).trim();
+  const shouldClear = clear || trimmed === '';
+
+  const prevHasReal = hasRealMasukValue(rec);
+  const prevVal = prevHasReal ? Number(rec.realMasukRekening) : null;
+
+  if (shouldClear) {
+    rec.realMasukRekening = null;
+    rec.potonganBankEdc = 0;
+    rec.realMasukUpdatedAt = null;
+  } else {
+    const parsed = parseNumber(trimmed);
+    const numVal = Math.max(0, parsed);
+    const edc = Number(rec.cardEdc) || 0;
+    rec.realMasukRekening = numVal;
+    rec.potonganBankEdc = edc - numVal;
+    rec.realMasukUpdatedAt = new Date().toISOString();
+  }
+
+  const newHasReal = hasRealMasukValue(rec);
+  const newVal = newHasReal ? Number(rec.realMasukRekening) : null;
+  const didChange = (prevHasReal !== newHasReal) || (prevVal !== newVal);
+
+  records[idx] = rec;
+  saveKasRecords(records);
+  syncKasRecordToServer(rec);
+
+  // Update the current row DOM in-place (preserves focus if user clicked into another input)
+  const tr = rowEl || document.querySelector(`#tableBodyInflow tr[data-record-id="${recordId}"]`);
+  const metrics = getRecordInflowMetrics(rec);
+  if (tr) {
+    const inputEl = tr.querySelector('.input-real-masuk');
+    const potonganCell = tr.querySelector('.cell-potongan-bank');
+    const effectiveCell = tr.querySelector('.cell-effective-masuk');
+    const statusCell = tr.querySelector('.cell-inflow-status');
+    const clearBtn = tr.querySelector('.btn-clear-real-masuk');
+
+    if (inputEl) {
+      if (document.activeElement !== inputEl) {
+        inputEl.value = metrics.hasReal ? Math.floor(metrics.realMasuk).toLocaleString('id-ID') : '';
+      }
+      inputEl.classList.remove('border-emerald-400', 'bg-emerald-50/50', 'text-emerald-950', 'border-amber-300', 'bg-amber-50/40', 'text-slate-700');
+      if (metrics.hasReal) {
+        inputEl.classList.add('border-emerald-400', 'bg-emerald-50/50', 'text-emerald-950');
+      } else {
+        inputEl.classList.add('border-amber-300', 'bg-amber-50/40', 'text-slate-700');
+      }
+    }
+    if (potonganCell) potonganCell.innerHTML = buildPotonganCellHtml(metrics);
+    if (effectiveCell) {
+      effectiveCell.innerHTML = `<div class="font-black text-blue-950">${formatRupiah(metrics.effectiveInflow)}</div>${!metrics.hasReal ? '<div class="text-[9px] text-slate-400 font-semibold">Est. Kasir</div>' : '<div class="text-[9px] text-emerald-700 font-semibold">TF + Real EDC</div>'}`;
+    }
+    if (statusCell) statusCell.innerHTML = buildInflowStatusHtml(metrics);
+    if (clearBtn) clearBtn.classList.toggle('hidden', !metrics.hasReal);
+  }
+
+  // Recalculate all totals & monthly table cleanly
+  renderInflowFooter();
+  renderMonthlyEdcFeeTable();
+  recalculateBankLedger();
+
+  if (showToast && didChange) {
+    if (shouldClear) {
+      showBankToast(`Input Real Masuk Rekening tanggal ${rec.tanggal} direset.`, 'warning');
+    } else {
+      const potText = metrics.potonganBank > 0
+        ? `Potongan Bank (EDC): -${formatRupiah(metrics.potonganBank)} (${metrics.potonganPct.toFixed(2)}%)`
+        : (metrics.potonganBank === 0 ? 'Pas (Tanpa Potongan)' : `Lebih +${formatRupiah(Math.abs(metrics.potonganBank))}`);
+      showBankToast(`Tersimpan (${rec.tanggal})\nReal Masuk: ${formatRupiah(metrics.realMasuk)}\n${potText}`, 'success');
+    }
+  }
+  return didChange;
+}
+
+// 3. Render Tabel Penerimaan Kasir (Transfer Mandiri + Card EDC + Real Masuk Rekening & Potongan Bank)
+function renderInflowTable() {
+  const tbody = document.getElementById('tableBodyInflow');
+  const tfoot = document.getElementById('tableFootInflow');
+  const emptyNotice = document.getElementById('emptyInflowNotice');
+  if (!tbody) return;
+
+  const list = getFilteredInflowList();
 
   tbody.innerHTML = '';
   if (tfoot) tfoot.innerHTML = '';
@@ -719,46 +1301,67 @@ function renderInflowTable() {
   }
   if (emptyNotice) emptyNotice.classList.add('hidden');
 
-  let totalTransfer = 0;
-  let totalEdc = 0;
-  let totalInflow = 0;
-
   list.forEach((r, index) => {
-    const tf = Number(r.transferMandiri) || 0;
-    const edc = Number(r.cardEdc) || 0;
-    const subtotal = tf + edc;
-
-    totalTransfer += tf;
-    totalEdc += edc;
-    totalInflow += subtotal;
+    const m = getRecordInflowMetrics(r);
 
     const tr = document.createElement('tr');
-    tr.className = 'hover:bg-blue-50/40 transition border-b border-slate-100';
+    tr.className = 'hover:bg-blue-50/30 transition border-b border-slate-100';
+    tr.dataset.recordId = r.id;
+
+    const inputBorderClass = m.hasReal
+      ? 'border-emerald-400 bg-emerald-50/50 text-emerald-950'
+      : 'border-amber-300 bg-amber-50/40 text-slate-700';
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${index + 1}</td>
-      <td class="py-2.5 px-3 whitespace-nowrap font-bold text-slate-800">
+      <td class="py-2 px-2.5 text-center text-slate-500 font-bold">${index + 1}</td>
+      <td class="py-2 px-2.5 whitespace-nowrap font-bold text-slate-800">
         <i class="fa-regular fa-calendar text-blue-600 mr-1"></i>${r.tanggal || '-'}
       </td>
-      <td class="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
+      <td class="py-2 px-2.5 font-semibold text-slate-700 whitespace-nowrap">
         ${r.kasir || 'Kasir'}
       </td>
-      <td class="py-2.5 px-3 text-right font-bold text-blue-800 whitespace-nowrap">
-        ${formatRupiah(tf)}
+      <td class="py-2 px-2.5 text-right font-bold text-blue-800 whitespace-nowrap">
+        ${formatRupiah(m.tf)}
       </td>
-      <td class="py-2.5 px-3 text-right font-bold text-indigo-800 whitespace-nowrap">
-        ${formatRupiah(edc)}
+      <td class="py-2 px-2.5 text-right font-bold text-indigo-900 bg-indigo-50/30 whitespace-nowrap">
+        ${formatRupiah(m.edc)}
       </td>
-      <td class="py-2.5 px-3 text-right font-black text-blue-950 bg-blue-50/60 whitespace-nowrap">
-        ${formatRupiah(subtotal)}
+      <td class="py-2 px-2.5 text-right bg-emerald-50/30 whitespace-nowrap">
+        <div class="inline-flex items-center justify-end gap-1">
+          <div class="relative w-32 sm:w-36">
+            <span class="absolute inset-y-0 left-0 pl-2 flex items-center text-[10px] font-bold text-slate-400 pointer-events-none">Rp</span>
+            <input type="text" inputmode="numeric" autocomplete="off"
+              class="input-real-masuk w-full text-right text-xs font-black rounded-lg pl-6 pr-2 py-1.5 border ${inputBorderClass} focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/30 outline-none transition"
+              data-id="${r.id}"
+              data-tf="${m.tf}"
+              data-edc="${m.edc}"
+              data-subtotal="${m.subtotal}"
+              value="${m.hasReal ? Math.floor(m.realMasuk).toLocaleString('id-ID') : ''}"
+              placeholder="Real EDC...">
+          </div>
+          <button type="button" class="btn-save-real-masuk px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition shadow-2xs active:scale-95" data-id="${r.id}" title="Simpan Real Masuk Rekening (EDC)">
+            <i class="fa-solid fa-check"></i>
+          </button>
+          <button type="button" class="btn-pas-real-masuk px-1.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 text-[10px] font-extrabold border border-slate-200 transition active:scale-95" data-id="${r.id}" data-edc="${m.edc}" title="Isi pas sesuai Card / EDC (${formatRupiah(m.edc)})">
+            =Pas
+          </button>
+          <button type="button" class="btn-clear-real-masuk ${m.hasReal ? '' : 'hidden'} px-1.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold border border-rose-200 transition active:scale-95" data-id="${r.id}" title="Reset / Hapus input real">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
       </td>
-      <td class="py-2.5 px-3 text-center whitespace-nowrap">
-        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
-          <i class="fa-solid fa-check-double text-emerald-600"></i> Masuk Rekening
-        </span>
+      <td class="cell-potongan-bank py-2 px-2.5 text-right bg-rose-50/30 whitespace-nowrap">
+        ${buildPotonganCellHtml(m)}
       </td>
-      <td class="py-2.5 px-3 text-center whitespace-nowrap">
-        <a href="index.html" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition inline-flex items-center gap-1 border border-blue-200" title="Buka Detail di Kasir">
+      <td class="cell-effective-masuk py-2 px-2.5 text-right bg-blue-50/50 whitespace-nowrap">
+        <div class="font-black text-blue-950">${formatRupiah(m.effectiveInflow)}</div>
+        ${!m.hasReal ? '<div class="text-[9px] text-slate-400 font-semibold">Est. Kasir</div>' : '<div class="text-[9px] text-emerald-700 font-semibold">TF + Real EDC</div>'}
+      </td>
+      <td class="cell-inflow-status py-2 px-2.5 text-center whitespace-nowrap">
+        ${buildInflowStatusHtml(m)}
+      </td>
+      <td class="py-2 px-2.5 text-center whitespace-nowrap">
+        <a href="index.html" class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold transition inline-flex items-center gap-1 border border-blue-200" title="Buka Detail di Kasir">
           <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i> Kasir
         </a>
       </td>
@@ -766,27 +1369,116 @@ function renderInflowTable() {
     tbody.appendChild(tr);
   });
 
-  if (tfoot) {
-    tfoot.innerHTML = `
-      <tr>
-        <td colspan="3" class="py-2.5 px-3 text-right uppercase tracking-wider font-extrabold text-blue-950">
-          TOTAL PENERIMAAN NON-TUNAI (${list.length} Hari Transaksi):
-        </td>
-        <td class="py-2.5 px-3 text-right font-bold text-blue-900 border-l border-blue-200 whitespace-nowrap">
-          ${formatRupiah(totalTransfer)}
-        </td>
-        <td class="py-2.5 px-3 text-right font-bold text-indigo-900 border-l border-blue-200 whitespace-nowrap">
-          ${formatRupiah(totalEdc)}
-        </td>
-        <td class="py-2.5 px-3 text-right font-black text-blue-950 text-sm border-l border-blue-200 whitespace-nowrap bg-blue-100/90">
-          ${formatRupiah(totalInflow)}
-        </td>
-        <td colspan="2" class="py-2.5 px-3 text-center text-[11px] text-blue-900 font-bold border-l border-blue-200">
-          Menambah Saldo Bank Mandiri
-        </td>
-      </tr>
-    `;
-  }
+  attachInflowTableEvents(tbody);
+  renderInflowFooter();
+}
+
+function attachInflowTableEvents(tbody) {
+  const inputs = Array.from(tbody.querySelectorAll('.input-real-masuk'));
+
+  inputs.forEach((inputEl, idx) => {
+    inputEl.addEventListener('focus', () => {
+      const trimmed = inputEl.value.trim();
+      if (trimmed !== '') {
+        inputEl.value = String(parseNumber(trimmed));
+      }
+      inputEl.select();
+    });
+
+    inputEl.addEventListener('input', () => {
+      const cleaned = inputEl.value.replace(/[^0-9]/g, '');
+      const tr = inputEl.closest('tr');
+      const tf = Number(inputEl.dataset.tf) || 0;
+      const edc = Number(inputEl.dataset.edc) || 0;
+
+      if (cleaned === '') {
+        inputEl.value = '';
+        const previewMetrics = getRecordInflowMetrics({ transferMandiri: tf, cardEdc: edc, realMasukRekening: null });
+        if (tr) {
+          const pCell = tr.querySelector('.cell-potongan-bank');
+          const eCell = tr.querySelector('.cell-effective-masuk');
+          const sCell = tr.querySelector('.cell-inflow-status');
+          if (pCell) pCell.innerHTML = buildPotonganCellHtml(previewMetrics);
+          if (eCell) eCell.innerHTML = `<div class="font-black text-blue-950">${formatRupiah(previewMetrics.effectiveInflow)}</div><div class="text-[9px] text-slate-400 font-semibold">Est. Kasir</div>`;
+          if (sCell) sCell.innerHTML = buildInflowStatusHtml(previewMetrics);
+        }
+        return;
+      }
+
+      const numVal = parseInt(cleaned, 10) || 0;
+      inputEl.value = numVal.toLocaleString('id-ID');
+
+      // Live preview potongan EDC while typing (Card/EDC - Real Masuk Rekening)
+      const previewMetrics = getRecordInflowMetrics({ transferMandiri: tf, cardEdc: edc, realMasukRekening: numVal });
+      if (tr) {
+        const pCell = tr.querySelector('.cell-potongan-bank');
+        const eCell = tr.querySelector('.cell-effective-masuk');
+        const sCell = tr.querySelector('.cell-inflow-status');
+        if (pCell) pCell.innerHTML = buildPotonganCellHtml(previewMetrics);
+        if (eCell) eCell.innerHTML = `<div class="font-black text-blue-950">${formatRupiah(previewMetrics.effectiveInflow)}</div><div class="text-[9px] text-emerald-700 font-semibold">TF + Real EDC</div>`;
+        if (sCell) sCell.innerHTML = buildInflowStatusHtml(previewMetrics);
+      }
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const id = inputEl.dataset.id;
+        const tr = inputEl.closest('tr');
+        saveRealMasukForRecord(id, inputEl.value, { showToast: true, rowEl: tr });
+        // Move focus to next row input for fast reconciliation
+        const nextInput = inputs[idx + 1];
+        if (nextInput) {
+          nextInput.focus();
+        } else {
+          inputEl.blur();
+        }
+      }
+    });
+
+    inputEl.addEventListener('blur', () => {
+      const id = inputEl.dataset.id;
+      const tr = inputEl.closest('tr');
+      const trimmed = inputEl.value.trim();
+      if (trimmed !== '') {
+        inputEl.value = parseNumber(trimmed).toLocaleString('id-ID');
+      }
+      saveRealMasukForRecord(id, inputEl.value, { showToast: false, rowEl: tr });
+    });
+  });
+
+  tbody.querySelectorAll('.btn-save-real-masuk').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id;
+      const tr = btn.closest('tr');
+      const inputEl = tr?.querySelector('.input-real-masuk');
+      if (!inputEl) return;
+      saveRealMasukForRecord(id, inputEl.value, { showToast: true, rowEl: tr });
+    });
+  });
+
+  tbody.querySelectorAll('.btn-pas-real-masuk').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id;
+      const edc = Number(btn.dataset.edc) || 0;
+      const tr = btn.closest('tr');
+      const inputEl = tr?.querySelector('.input-real-masuk');
+      if (inputEl) {
+        inputEl.value = Math.floor(edc).toLocaleString('id-ID');
+      }
+      saveRealMasukForRecord(id, String(edc), { showToast: true, rowEl: tr });
+    });
+  });
+
+  tbody.querySelectorAll('.btn-clear-real-masuk').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id;
+      const tr = btn.closest('tr');
+      const inputEl = tr?.querySelector('.input-real-masuk');
+      if (inputEl) inputEl.value = '';
+      saveRealMasukForRecord(id, '', { showToast: true, clear: true, rowEl: tr });
+    });
+  });
 }
 
 // Attach common events to table buttons
@@ -823,9 +1515,11 @@ function attachTableEvents(tbody) {
 }
 
 function renderAllViews() {
+  populateMonthFilterOptions();
   recalculateBankLedger();
   renderRestokTable();
   renderPenarikanTable();
+  renderMonthlyEdcFeeTable();
   renderInflowTable();
 }
 
@@ -1029,14 +1723,28 @@ async function autoFetchDatabaseOnLoad() {
         const currentKas = getKasRecords();
         let mergedKas = [...currentKas];
         data.records.forEach(r => {
-          if (!mergedKas.some(k => k.id === r.id || (k.tanggal === r.tanggal && k.tanggal))) {
+          const idx = mergedKas.findIndex(k => k.id === r.id || (k.tanggal === r.tanggal && k.tanggal));
+          if (idx === -1) {
             mergedKas.push(r);
             changed = true;
+          } else if (hasRealMasukValue(r)) {
+            const localRec = mergedKas[idx];
+            const localTime = localRec.realMasukUpdatedAt || '';
+            const serverTime = r.realMasukUpdatedAt || '';
+            if (!hasRealMasukValue(localRec) || (serverTime && serverTime > localTime)) {
+              mergedKas[idx] = {
+                ...localRec,
+                realMasukRekening: Number(r.realMasukRekening),
+                potonganBankEdc: r.potonganBankEdc,
+                realMasukUpdatedAt: r.realMasukUpdatedAt || new Date().toISOString()
+              };
+              changed = true;
+            }
           }
         });
         if (changed) {
           mergedKas.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
-          localStorage.setItem(KAS_STORAGE_KEY, JSON.stringify(mergedKas));
+          saveKasRecords(mergedKas);
         }
       }
 
@@ -1108,17 +1816,31 @@ function populateBankPrintContainer() {
   const summary = recalculateBankLedger();
   const settings = summary.settings;
 
+  const periodeText = currentPeriodFilter === 'month' && currentSelectedMonth
+    ? `Bulan ${formatMonthIndo(currentSelectedMonth)}`
+    : (currentPeriodFilter === 'all' ? 'Semua Data' : (currentPeriodFilter === 'this_month' ? 'Bulan Ini' : 'Hari Ini'));
+
   document.getElementById('printBankInfo').innerText = `Rekening: ${settings.accountName || 'Bank Mandiri'} • Dicetak pada: ${new Date().toLocaleString('id-ID')}`;
-  document.getElementById('printPeriodeLabel').innerText = `Filter Periode: ${currentPeriodFilter === 'all' ? 'Semua Data' : (currentPeriodFilter === 'this_month' ? 'Bulan Ini' : 'Hari Ini')}`;
+  document.getElementById('printPeriodeLabel').innerText = `Filter Periode: ${periodeText}`;
   document.getElementById('printSignOwner').innerText = `( ${settings.ownerName || 'Pemilik / Owner'} )`;
 
   document.getElementById('printSaldoAwal').innerText = formatRupiah(summary.saldoAwal);
-  document.getElementById('printTotalInflow').innerText = `+${formatRupiah(summary.totalInflowKasir)}`;
+  document.getElementById('printTotalInflow').innerText = `+${formatRupiah(summary.totalEffectiveInflow)}`;
+  const elPrintPotNote = document.getElementById('printPotonganBankNote');
+  if (elPrintPotNote) {
+    elPrintPotNote.innerText = summary.reconciledCount > 0
+      ? `Potongan EDC: -${formatRupiah(summary.totalPotonganBank)} (${summary.potonganPct.toFixed(2)}%)`
+      : 'Potongan EDC: Rp 0 (Belum diinput)';
+  }
   document.getElementById('printTotalOutflow').innerText = `-${formatRupiah(summary.totalOutflowBank)}`;
   document.getElementById('printPerkiraanSaldo').innerText = formatRupiah(summary.perkiraanSaldoBank);
 
   document.getElementById('printSubtotalRestok').innerText = formatRupiah(summary.totalRestokBahan);
   document.getElementById('printSubtotalPenarikan').innerText = formatRupiah(summary.totalPenarikanLain);
+  const elPrintSubPot = document.getElementById('printSubtotalPotonganBank');
+  if (elPrintSubPot) {
+    elPrintSubPot.innerText = `Total Potongan Bank (EDC): -${formatRupiah(summary.totalPotonganBank)} (${summary.potonganPct.toFixed(2)}%)`;
+  }
 
   // Table Restok
   const tbodyRestok = document.getElementById('printTableRestokBody');
@@ -1153,6 +1875,53 @@ function populateBankPrintContainer() {
           <td class="p-1.5">${item.penerima || '-'}</td>
           <td class="p-1.5 text-right font-bold text-rose-900">${formatRupiah(item.nominal)}</td>
           <td class="p-1.5 text-center font-bold">${item.statusOwner === 'approved' ? '✅ Disetujui' : (item.statusOwner === 'rejected' ? '❌ Ditolak' : '⏳ Menunggu')}</td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  // Table Inflow & Potongan Bank EDC
+  const tbodyInflowPrint = document.getElementById('printTableInflowBody');
+  if (tbodyInflowPrint) {
+    if (summary.filteredKas.length === 0) {
+      tbodyInflowPrint.innerHTML = '<tr><td colspan="7" class="p-2 text-center text-slate-400 italic">Tidak ada data penerimaan non-tunai pada periode ini</td></tr>';
+    } else {
+      tbodyInflowPrint.innerHTML = summary.filteredKas.map((r, idx) => {
+        const m = getRecordInflowMetrics(r);
+        const realText = m.hasReal ? formatRupiah(m.realMasuk) : 'Belum diinput';
+        const potText = !m.hasReal
+          ? '-'
+          : (m.potonganBank > 0 ? `-${formatRupiah(m.potonganBank)} (${m.potonganPct.toFixed(2)}%)` : (m.potonganBank < 0 ? `+${formatRupiah(Math.abs(m.potonganBank))}` : 'Rp 0 (Pas)'));
+        return `
+          <tr class="border-b border-slate-200">
+            <td class="p-1.5 text-center">${idx + 1}</td>
+            <td class="p-1.5 font-bold">${r.tanggal || '-'}</td>
+            <td class="p-1.5 text-right">${formatRupiah(m.tf)}</td>
+            <td class="p-1.5 text-right">${formatRupiah(m.edc)}</td>
+            <td class="p-1.5 text-right font-bold text-emerald-900">${realText}</td>
+            <td class="p-1.5 text-right font-bold text-rose-700">${potText}</td>
+            <td class="p-1.5 text-right font-bold">${formatRupiah(m.effectiveInflow)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+
+  // Table Monthly EDC Fee
+  const tbodyMonthlyPrint = document.getElementById('printTableMonthlyEdcBody');
+  if (tbodyMonthlyPrint) {
+    const monthlyList = computeMonthlyInflowSummary(getKasRecords());
+    if (monthlyList.length === 0) {
+      tbodyMonthlyPrint.innerHTML = '<tr><td colspan="6" class="p-2 text-center text-slate-400 italic">Belum ada data bulanan</td></tr>';
+    } else {
+      tbodyMonthlyPrint.innerHTML = monthlyList.map(m => `
+        <tr class="border-b border-slate-200">
+          <td class="p-1.5 font-bold">${m.monthLabel}</td>
+          <td class="p-1.5 text-center">${m.reconciledDays} / ${m.totalDays} hr</td>
+          <td class="p-1.5 text-right">${formatRupiah(m.totalEdc)}</td>
+          <td class="p-1.5 text-right font-bold text-emerald-900">${m.reconciledDays > 0 ? formatRupiah(m.totalRealMasuk) : '-'}</td>
+          <td class="p-1.5 text-right font-bold text-rose-700">${m.reconciledDays > 0 ? `-${formatRupiah(m.totalPotonganBank)} (${m.potonganPct.toFixed(2)}%)` : 'Belum diinput'}</td>
+          <td class="p-1.5 text-right font-bold">${formatRupiah(m.totalEffectiveInflow)}</td>
         </tr>
       `).join('');
     }
@@ -1204,29 +1973,40 @@ function exportBankToExcelCSV() {
     'Kategori / Supplier',
     'Keterangan / Rincian Bahan',
     'No Nota / Kasir',
-    'Pemasukan Non-Tunai (+)',
+    'Transfer Mandiri',
+    'Card / EDC',
+    'Total Efektif Masuk Bank (+)',
+    'Real Masuk Rekening (EDC)',
+    'Potongan EDC (Card/EDC - Real)',
     'Pengeluaran Restok (-)',
     'Penarikan Keperluan Lain (-)',
-    'Status Validasi Owner',
-    'Catatan Validasi'
+    'Status Validasi / Rekening',
+    'Catatan'
   ];
 
   const rows = [];
 
-  // 1. Inflow dari Kasir
+  // 1. Inflow dari Kasir (dengan Real Masuk Rekening & Potongan Bank EDC)
   kasRecords.forEach(r => {
-    const totalTfEdc = (Number(r.transferMandiri) || 0) + (Number(r.cardEdc) || 0);
+    const m = getRecordInflowMetrics(r);
+    const statusRek = !m.hasReal
+      ? 'Belum Input Real'
+      : (m.potonganBank > 0 ? `Potongan EDC (${m.potonganPct.toFixed(2)}%)` : (m.potonganBank === 0 ? 'Sesuai Rekening' : 'Lebih di Bank'));
     rows.push([
       `"Penerimaan Non-Tunai Kasir"`,
       `"${r.tanggal}"`,
       `"Transfer Mandiri + Card EDC"`,
       `"Omset kasir Shop & Drive & Bima Motor"`,
       `"${(r.kasir || 'Kasir').replace(/"/g, '""')}"`,
-      totalTfEdc,
+      m.tf,
+      m.edc,
+      m.effectiveInflow,
+      m.hasReal ? m.realMasuk : '',
+      m.hasReal ? m.potonganBank : '',
       0,
       0,
-      `"Auto-Masuk Rekening"`,
-      `"TF Mandiri: Rp ${r.transferMandiri || 0}, EDC: Rp ${r.cardEdc || 0}"`
+      `"${statusRek}"`,
+      `"TF Mandiri: Rp ${m.tf}, EDC: Rp ${m.edc}${m.hasReal ? `, Real Masuk: Rp ${m.realMasuk}, Potongan Bank: Rp ${m.potonganBank}` : ''}"`
     ].join(';'));
   });
 
@@ -1241,6 +2021,10 @@ function exportBankToExcelCSV() {
       `"${(isRestok ? tx.nama : tx.keterangan || '').replace(/"/g, '""')}"`,
       `"${(isRestok ? tx.nota || '-' : tx.penerima || '-').replace(/"/g, '""')}"`,
       0,
+      0,
+      0,
+      '',
+      '',
       isRestok ? (tx.nominal || 0) : 0,
       !isRestok ? (tx.nominal || 0) : 0,
       `"${statusText}"`,
@@ -1397,8 +2181,27 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.classList.remove('text-slate-600');
 
       currentPeriodFilter = btn.dataset.period;
+      currentSelectedMonth = '';
+      const monthSelect = document.getElementById('filterBankMonth');
+      if (monthSelect) monthSelect.value = '';
       renderAllViews();
     });
+  });
+
+  // Month Filter Dropdown
+  document.getElementById('filterBankMonth')?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val) {
+      currentPeriodFilter = 'month';
+      currentSelectedMonth = val;
+      document.querySelectorAll('.btn-filter-period').forEach(b => {
+        b.classList.remove('bg-white', 'text-blue-900', 'shadow-sm');
+        b.classList.add('text-slate-600');
+      });
+      renderAllViews();
+    } else {
+      selectMonthFilter('');
+    }
   });
 
   // Search & Status Filters
@@ -1567,4 +2370,6 @@ if (typeof window !== 'undefined') {
   window.renderAllViews = renderAllViews;
   window.formatRupiah = formatRupiah;
   window.parseNumber = parseNumber;
+  window.selectMonthFilter = selectMonthFilter;
+  window.saveRealMasukForRecord = saveRealMasukForRecord;
 }

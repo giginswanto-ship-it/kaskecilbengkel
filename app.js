@@ -980,6 +980,8 @@ function setupDatabaseModal() {
     sql += `  total_pemasukan DECIMAL(15, 2) NOT NULL DEFAULT 0.00,\n`;
     sql += `  transfer_mandiri DECIMAL(15, 2) NOT NULL DEFAULT 0.00,\n`;
     sql += `  card_edc DECIMAL(15, 2) NOT NULL DEFAULT 0.00,\n`;
+    sql += `  real_masuk_rekening DECIMAL(15, 2) DEFAULT NULL,\n`;
+    sql += `  potongan_bank_edc DECIMAL(15, 2) NOT NULL DEFAULT 0.00,\n`;
     sql += `  penghematan_trade_in DECIMAL(15, 2) NOT NULL DEFAULT 0.00,\n`;
     sql += `  biaya_operasional DECIMAL(15, 2) NOT NULL DEFAULT 0.00,\n`;
     sql += `  total_pengeluaran_kas DECIMAL(15, 2) NOT NULL DEFAULT 0.00,\n`;
@@ -1040,7 +1042,7 @@ function setupDatabaseModal() {
     let allExpenses = [];
     if (records.length > 0) {
       sql += `-- DATA: REKAP KAS HARIAN\n`;
-      sql += `INSERT INTO tbl_rekap_kas (id, tanggal, kasir, saldo_awal, penjualan_shop_drive, penjualan_bima_motor, pemasukan_lain, keterangan_pemasukan_lain, total_pemasukan, transfer_mandiri, card_edc, penghematan_trade_in, biaya_operasional, total_pengeluaran_kas, sisa_uang_kas_kecil, fisik_riil, selisih, sudah_diambil, catatan, created_at) VALUES\n`;
+      sql += `INSERT INTO tbl_rekap_kas (id, tanggal, kasir, saldo_awal, penjualan_shop_drive, penjualan_bima_motor, pemasukan_lain, keterangan_pemasukan_lain, total_pemasukan, transfer_mandiri, card_edc, real_masuk_rekening, potongan_bank_edc, penghematan_trade_in, biaya_operasional, total_pengeluaran_kas, sisa_uang_kas_kecil, fisik_riil, selisih, sudah_diambil, catatan, created_at) VALUES\n`;
       const rows = records.map(r => {
         if (r.expenses && Array.isArray(r.expenses)) {
           r.expenses.forEach(x => {
@@ -1048,7 +1050,10 @@ function setupDatabaseModal() {
           });
         }
         const cDate = r.createdAt ? r.createdAt.replace('T', ' ').replace(/\.\d+Z$/, '') : nowIso.replace('T', ' ').slice(0, 19);
-        return `('${r.id}', '${r.tanggal}', '${(r.kasir || '').replace(/'/g, "''")}', ${r.saldoAwal || 0}, ${r.penjualanShopDrive || 0}, ${r.penjualanBimaMotor || 0}, ${r.pemasukanLain || 0}, '${(r.keteranganPemasukanLain || '').replace(/'/g, "''")}', ${r.totalPemasukan || 0}, ${r.transferMandiri || 0}, ${r.cardEdc || 0}, ${r.penghematanTradeIn || 0}, ${r.biayaOperasional || 0}, ${r.totalPengeluaranKas || 0}, ${r.sisaUangKasKecil || 0}, ${r.fisikRiil || 0}, ${r.selisih || 0}, ${r.sudahDiambil ? 1 : 0}, '${(r.catatan || '').replace(/'/g, "''")}', '${cDate}')`;
+        const hasReal = r.realMasukRekening !== null && r.realMasukRekening !== undefined && r.realMasukRekening !== '' && !isNaN(Number(r.realMasukRekening));
+        const realValSql = hasReal ? Number(r.realMasukRekening) : 'NULL';
+        const potonganValSql = hasReal ? ((Number(r.cardEdc) || 0) - Number(r.realMasukRekening)) : 0;
+        return `('${r.id}', '${r.tanggal}', '${(r.kasir || '').replace(/'/g, "''")}', ${r.saldoAwal || 0}, ${r.penjualanShopDrive || 0}, ${r.penjualanBimaMotor || 0}, ${r.pemasukanLain || 0}, '${(r.keteranganPemasukanLain || '').replace(/'/g, "''")}', ${r.totalPemasukan || 0}, ${r.transferMandiri || 0}, ${r.cardEdc || 0}, ${realValSql}, ${potonganValSql}, ${r.penghematanTradeIn || 0}, ${r.biayaOperasional || 0}, ${r.totalPengeluaranKas || 0}, ${r.sisaUangKasKecil || 0}, ${r.fisikRiil || 0}, ${r.selisih || 0}, ${r.sudahDiambil ? 1 : 0}, '${(r.catatan || '').replace(/'/g, "''")}', '${cDate}')`;
       });
       sql += rows.join(',\n') + ';\n\n';
     }
@@ -1531,14 +1536,26 @@ function saveCurrentRecord() {
   
   const existingIdx = records.findIndex(r => r.tanggal === tanggal && (r.kasir || '') === kasir);
   if (existingIdx !== -1) {
-    record.id = records[existingIdx].id || record.id;
-    record.sudahDiambil = records[existingIdx].sudahDiambil || false;
+    const prev = records[existingIdx];
+    record.id = prev.id || record.id;
+    record.sudahDiambil = prev.sudahDiambil || false;
+    if (prev.realMasukRekening !== undefined && prev.realMasukRekening !== null && prev.realMasukRekening !== '') {
+      record.realMasukRekening = Number(prev.realMasukRekening);
+      record.potonganBankEdc = record.cardEdc - record.realMasukRekening;
+      record.realMasukUpdatedAt = prev.realMasukUpdatedAt || null;
+    }
     records[existingIdx] = record;
   } else {
     const sameDateIdx = records.findIndex(r => r.tanggal === tanggal);
     if (sameDateIdx !== -1 && records[sameDateIdx].kasir === kasir) {
-      record.id = records[sameDateIdx].id || record.id;
-      record.sudahDiambil = records[sameDateIdx].sudahDiambil || false;
+      const prev = records[sameDateIdx];
+      record.id = prev.id || record.id;
+      record.sudahDiambil = prev.sudahDiambil || false;
+      if (prev.realMasukRekening !== undefined && prev.realMasukRekening !== null && prev.realMasukRekening !== '') {
+        record.realMasukRekening = Number(prev.realMasukRekening);
+        record.potonganBankEdc = record.cardEdc - record.realMasukRekening;
+        record.realMasukUpdatedAt = prev.realMasukUpdatedAt || null;
+      }
       records[sameDateIdx] = record;
     } else {
       record.sudahDiambil = false;
@@ -1553,7 +1570,7 @@ function saveCurrentRecord() {
 
   // Sync dengan backend server lokal jika berjalan
   try {
-    fetch('http://localhost:3000/api/records', {
+    fetch((window.location && window.location.protocol.startsWith('http') ? '/api/records' : 'http://localhost:3019/api/records'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(record)
@@ -1615,7 +1632,7 @@ function toggleSudahDiambil(id, status) {
         nextRecord.sisaUangKasKecil = (nextRecord.saldoAwal + (nextRecord.totalPemasukan || 0)) - (nextRecord.totalPengeluaranKas || 0);
         nextRecord.selisih = (nextRecord.fisikRiil || 0) - nextRecord.sisaUangKasKecil;
         try {
-          fetch('http://localhost:3000/api/records', {
+          fetch((window.location && window.location.protocol.startsWith('http') ? '/api/records' : 'http://localhost:3019/api/records'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(nextRecord)
@@ -1629,7 +1646,7 @@ function toggleSudahDiambil(id, status) {
         nextRecord.sisaUangKasKecil = (nextRecord.saldoAwal + (nextRecord.totalPemasukan || 0)) - (nextRecord.totalPengeluaranKas || 0);
         nextRecord.selisih = (nextRecord.fisikRiil || 0) - nextRecord.sisaUangKasKecil;
         try {
-          fetch('http://localhost:3000/api/records', {
+          fetch((window.location && window.location.protocol.startsWith('http') ? '/api/records' : 'http://localhost:3019/api/records'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(nextRecord)
@@ -1643,7 +1660,7 @@ function toggleSudahDiambil(id, status) {
 
   // Sync ke server backend lokal jika aktif untuk rec
   try {
-    fetch('http://localhost:3000/api/records', {
+    fetch((window.location && window.location.protocol.startsWith('http') ? '/api/records' : 'http://localhost:3019/api/records'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(rec)
@@ -2138,7 +2155,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Background check for server records if server is running
   try {
-    const res = await fetch('http://localhost:3000/api/records');
+    const res = await fetch((window.location && window.location.protocol.startsWith('http') ? '/api/records' : 'http://localhost:3019/api/records'));
     if (res.ok) {
       const serverRecords = await res.json();
       if (Array.isArray(serverRecords) && serverRecords.length > 0) {

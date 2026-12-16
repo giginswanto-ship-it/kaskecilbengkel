@@ -119,10 +119,11 @@
           <div>
             Saldo Awal: <span class="font-bold text-white" id="cardSaldoAwalBank">Rp 29.384.422</span>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <span class="text-emerald-300 font-bold" id="cardInflowBadge">+Rp 361.877.710</span> masuk
             <span class="text-slate-400">•</span>
             <span class="text-rose-300 font-bold" id="cardOutflowBadge">-Rp 303.126.642</span> keluar
+            <span id="cardPotonganBankBadge" class="hidden px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/40 text-rose-200 text-[10px] font-bold">Pot. EDC: -Rp 0</span>
           </div>
         </div>
       </div>
@@ -142,6 +143,12 @@
           </div>
           <div class="flex justify-between">
             <span>Card / EDC:</span> <b class="text-indigo-800" id="cardSubCardEdc">Rp 303.136.620</b>
+          </div>
+          <div class="flex justify-between pt-0.5 mt-0.5 border-t border-slate-100">
+            <span>Real Masuk (EDC):</span> <b class="text-emerald-700" id="cardSubRealMasuk">Belum diinput</b>
+          </div>
+          <div class="flex justify-between">
+            <span>Potongan EDC:</span> <b class="text-rose-700" id="cardSubPotonganBank">Rp 0</b>
           </div>
         </div>
       </div>
@@ -180,17 +187,25 @@
 
     <!-- FILTER & ACTION CONTROLS BAR -->
     <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
-      <!-- Periode Filter Buttons -->
-      <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold flex-wrap">
-        <button type="button" class="btn-filter-period px-3 py-1.5 rounded-lg transition bg-white text-blue-900 shadow-sm" data-period="all">
-          Semua Data
-        </button>
-        <button type="button" class="btn-filter-period px-3 py-1.5 rounded-lg transition text-slate-600 hover:text-blue-900" data-period="this_month">
-          Bulan Ini
-        </button>
-        <button type="button" class="btn-filter-period px-3 py-1.5 rounded-lg transition text-slate-600 hover:text-blue-900" data-period="today">
-          Hari Ini
-        </button>
+      <!-- Periode Filter Buttons & Pilih Bulan -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold flex-wrap">
+          <button type="button" class="btn-filter-period px-3 py-1.5 rounded-lg transition bg-white text-blue-900 shadow-sm" data-period="all">
+            Semua Data
+          </button>
+          <button type="button" class="btn-filter-period px-3 py-1.5 rounded-lg transition text-slate-600 hover:text-blue-900" data-period="this_month">
+            Bulan Ini
+          </button>
+          <button type="button" class="btn-filter-period px-3 py-1.5 rounded-lg transition text-slate-600 hover:text-blue-900" data-period="today">
+            Hari Ini
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <i class="fa-regular fa-calendar-days text-blue-600 text-xs"></i>
+          <select id="filterBankMonth" class="bg-blue-50 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold text-blue-900 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none cursor-pointer" title="Filter data berdasarkan bulan tertentu">
+            <option value="">Pilih Bulan...</option>
+          </select>
+        </div>
       </div>
 
       <!-- Search & Status Filter -->
@@ -398,14 +413,14 @@
       </div>
 
       <!-- TAB CONTENT 3: PENERIMAAN NON-TUNAI KASIR (TRANSFER MANDIRI + CARD EDC) -->
-      <div id="tabContentInflow" class="p-4 sm:p-6 space-y-4 hidden">
+      <div id="tabContentInflow" class="p-4 sm:p-6 space-y-5 hidden">
         <div class="flex flex-wrap items-center justify-between gap-3 pb-2">
           <div>
             <h2 class="text-base font-black text-slate-900 flex items-center gap-2">
               <i class="fa-solid fa-money-bill-transfer text-blue-600"></i>
-              <span>Penerimaan Non-Tunai Kasir (Transfer Mandiri & Card EDC)</span>
+              <span>Penerimaan Non-Tunai Kasir &amp; Rekonsiliasi Potongan EDC Mandiri</span>
             </h2>
-            <p class="text-xs text-slate-500">Data otomatis ditarik dari pembukuan kas harian bengkel Shop & Drive dan Bima Motor.</p>
+            <p class="text-xs text-slate-500">Input manual <b>Real Uang Masuk ke Rekening Mandiri</b> (settlement EDC) setiap hari. Rumus: <b>Potongan EDC = Card / EDC - Real Masuk Rekening</b>.</p>
           </div>
           <div class="flex items-center gap-2">
             <span class="text-xs bg-blue-50 text-blue-900 px-3 py-1.5 rounded-lg border border-blue-200 font-bold">
@@ -414,28 +429,120 @@
           </div>
         </div>
 
-        <!-- Tabel Inflow Kasir -->
-        <div class="overflow-x-auto rounded-xl border border-slate-200">
-          <table class="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr class="bg-slate-100/90 text-slate-700 font-extrabold border-b border-slate-200">
-                <th class="py-3 px-3 w-10 text-center">No</th>
-                <th class="py-3 px-3 whitespace-nowrap">Tanggal Transaksi</th>
-                <th class="py-3 px-3 whitespace-nowrap">Kasir / Shift</th>
-                <th class="py-3 px-3 text-right whitespace-nowrap">Transfer Mandiri</th>
-                <th class="py-3 px-3 text-right whitespace-nowrap">Card / EDC</th>
-                <th class="py-3 px-3 text-right whitespace-nowrap bg-blue-50/50">Total Masuk Bank</th>
-                <th class="py-3 px-3 text-center whitespace-nowrap">Status Rekening</th>
-                <th class="py-3 px-3 text-center whitespace-nowrap">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="tableBodyInflow" class="divide-y divide-slate-100 bg-white">
-              <!-- Dynamically rendered from kas records -->
-            </tbody>
-            <tfoot id="tableFootInflow" class="bg-blue-50/80 font-black text-blue-950 border-t-2 border-blue-200">
-              <!-- Dynamically rendered grand total -->
-            </tfoot>
-          </table>
+        <!-- Ringkasan KPI Penerimaan Non-Tunai & Potongan Bank (Periode Aktif) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="rounded-xl p-3.5 bg-blue-50/70 border border-blue-200">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center justify-between">
+              <span>Total Non-Tunai Kasir</span>
+              <i class="fa-solid fa-receipt text-blue-500"></i>
+            </div>
+            <div class="text-lg font-black text-blue-950 mt-1" id="inflowKpiNonTunai">Rp 0</div>
+            <div class="text-[11px] text-slate-600 mt-0.5" id="inflowKpiNonTunaiSub">TF: Rp 0 • EDC: Rp 0</div>
+          </div>
+
+          <div class="rounded-xl p-3.5 bg-emerald-50/70 border border-emerald-200">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-800 flex items-center justify-between">
+              <span>Real Masuk Rekening (EDC)</span>
+              <i class="fa-solid fa-building-columns text-emerald-600"></i>
+            </div>
+            <div class="text-lg font-black text-emerald-950 mt-1" id="inflowKpiRealMasuk">Rp 0</div>
+            <div class="text-[11px] text-emerald-700 font-semibold mt-0.5" id="inflowKpiRealMasukSub">0 dari 0 hari sudah diinput</div>
+          </div>
+
+          <div class="rounded-xl p-3.5 bg-gradient-to-br from-rose-50 to-amber-50/70 border-2 border-rose-200 shadow-xs">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-rose-800 flex items-center justify-between">
+              <span>Potongan EDC (Bank)</span>
+              <i class="fa-solid fa-percent text-rose-600"></i>
+            </div>
+            <div class="text-lg font-black text-rose-700 mt-1" id="inflowKpiPotonganBank">Rp 0</div>
+            <div class="text-[11px] text-rose-700/90 font-semibold mt-0.5" id="inflowKpiPotonganBankSub">Card / EDC - Real Masuk Rekening</div>
+          </div>
+
+          <div class="rounded-xl p-3.5 bg-indigo-50/70 border border-indigo-200">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-800 flex items-center justify-between">
+              <span>Total Efektif Masuk Bank</span>
+              <i class="fa-solid fa-scale-balanced text-indigo-600"></i>
+            </div>
+            <div class="text-lg font-black text-indigo-950 mt-1" id="inflowKpiEfektifMasuk">Rp 0</div>
+            <div class="text-[11px] text-slate-600 mt-0.5" id="inflowKpiEfektifMasukSub">Transfer Mandiri + Real Masuk EDC</div>
+          </div>
+        </div>
+
+        <!-- REKAP POTONGAN BANK (BIAYA EDC) PER BULAN -->
+        <div id="monthlyEdcFeeSection" class="rounded-xl border border-amber-200/90 bg-gradient-to-b from-amber-50/50 to-white overflow-hidden">
+          <div class="px-4 py-2.5 bg-amber-50/90 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg bg-amber-200/80 text-amber-900 flex items-center justify-center text-xs">
+                <i class="fa-solid fa-calendar-check"></i>
+              </span>
+              <div>
+                <h3 class="text-xs font-black text-amber-950 uppercase tracking-wide">Rekap Bulanan: Real Masuk Rekening &amp; Total Potongan EDC</h3>
+                <p class="text-[11px] text-amber-800/90">Rumus: <b>Potongan EDC = Card / EDC - Real Masuk Rekening</b>. Klik <b>Lihat Bulan</b> untuk menyaring rincian harian.</p>
+              </div>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-slate-100/80 text-slate-700 font-extrabold border-b border-slate-200 text-[11px]">
+                  <th class="py-2.5 px-3 whitespace-nowrap">Bulan</th>
+                  <th class="py-2.5 px-3 text-center whitespace-nowrap">Hari Diinput</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Transfer Mandiri</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap bg-indigo-50/60 text-indigo-950">Card / EDC</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap bg-emerald-50/60 text-emerald-900">Real Masuk Rekening</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap bg-rose-50/70 text-rose-900">Potongan EDC</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap bg-blue-50/50 text-blue-950">Total Efektif Bank</th>
+                  <th class="py-2.5 px-3 text-center whitespace-nowrap">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="tableBodyMonthlyEdcFee" class="divide-y divide-slate-100 bg-white">
+                <!-- Dynamically rendered monthly breakdown -->
+              </tbody>
+              <tfoot id="tableFootMonthlyEdcFee" class="bg-amber-50/80 font-black text-slate-900 border-t-2 border-amber-200">
+                <!-- Dynamically rendered grand total -->
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tabel Inflow Kasir Harian -->
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+              <i class="fa-solid fa-table-list text-blue-600"></i>
+              <span>Rincian Harian Penerimaan Non-Tunai &amp; Input Manual Real Masuk Rekening</span>
+            </h3>
+            <span class="text-[11px] text-slate-500">
+              <i class="fa-solid fa-circle-info text-blue-500 mr-1"></i> <b>Potongan EDC = Card/EDC - Real Masuk Rekening</b>. Ketik nominal real EDC lalu tekan <b>Enter</b>, atau klik <b>=Pas</b> jika tanpa potongan.
+            </span>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-slate-100/90 text-slate-700 font-extrabold border-b border-slate-200">
+                  <th class="py-3 px-2.5 w-9 text-center">No</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Tanggal</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Kasir / Shift</th>
+                  <th class="py-3 px-2.5 text-right whitespace-nowrap">Transfer Mandiri</th>
+                  <th class="py-3 px-2.5 text-right whitespace-nowrap bg-indigo-50/60 text-indigo-950">Card / EDC</th>
+                  <th class="py-3 px-2.5 text-right whitespace-nowrap bg-emerald-50/80 text-emerald-950 min-w-[235px]">
+                    Real Masuk Rekening <span class="text-[10px] font-bold text-emerald-700">(Input Manual)</span>
+                  </th>
+                  <th class="py-3 px-2.5 text-right whitespace-nowrap bg-rose-50/80 text-rose-950">Potongan EDC</th>
+                  <th class="py-3 px-2.5 text-right whitespace-nowrap bg-blue-50/60 text-blue-950">Total Masuk Bank</th>
+                  <th class="py-3 px-2.5 text-center whitespace-nowrap">Status</th>
+                  <th class="py-3 px-2.5 text-center whitespace-nowrap">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="tableBodyInflow" class="divide-y divide-slate-100 bg-white">
+                <!-- Dynamically rendered from kas records -->
+              </tbody>
+              <tfoot id="tableFootInflow" class="bg-blue-50/80 font-black text-blue-950 border-t-2 border-blue-200">
+                <!-- Dynamically rendered grand total -->
+              </tfoot>
+            </table>
+          </div>
         </div>
 
         <div id="emptyInflowNotice" class="hidden text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">
@@ -457,7 +564,7 @@
             <i class="fa-solid fa-calculator"></i> Ringkasan Rumus Saldo
           </span>
           <div class="text-xs text-blue-200 mt-1">
-            [Saldo Awal + (Transfer + EDC)] - [Restok + Penarikan Lain]
+            [Saldo Awal + Penerimaan Efektif (Non-Tunai - Potongan EDC)] - [Restok + Penarikan Lain]
           </div>
         </div>
 
@@ -854,8 +961,9 @@
           <div class="text-xs font-bold text-slate-800" id="printSaldoAwal">Rp 0</div>
         </div>
         <div class="p-2 bg-blue-50 rounded border border-blue-200">
-          <div class="text-[10px] text-blue-800 uppercase font-bold">Total Inflow (Transfer+EDC)</div>
+          <div class="text-[10px] text-blue-800 uppercase font-bold">Total Inflow Efektif</div>
           <div class="text-xs font-black text-blue-900" id="printTotalInflow">Rp 0</div>
+          <div class="text-[9px] text-rose-700 font-bold mt-0.5" id="printPotonganBankNote">Potongan EDC: Rp 0</div>
         </div>
         <div class="p-2 bg-rose-50 rounded border border-rose-200">
           <div class="text-[10px] text-rose-800 uppercase font-bold">Total Outflow (Restok+Lain)</div>
@@ -906,6 +1014,48 @@
             </tr>
           </thead>
           <tbody id="printTablePenarikanBody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <!-- Section Penerimaan Non-Tunai & Potongan Bank EDC di Cetak -->
+      <div class="space-y-1.5">
+        <div class="font-extrabold text-xs text-slate-800 border-b border-slate-300 pb-1 flex justify-between">
+          <span>3. PENERIMAAN NON-TUNAI KASIR, REAL MASUK REKENING &amp; POTONGAN BANK (BIAYA EDC)</span>
+          <span class="text-rose-700 font-black" id="printSubtotalPotonganBank">Total Potongan: Rp 0</span>
+        </div>
+        <table class="w-full text-left text-[10px] border border-slate-300">
+          <thead>
+            <tr class="bg-slate-100 font-bold border-b border-slate-300">
+              <th class="p-1.5 w-6 text-center">No</th>
+              <th class="p-1.5">Tanggal</th>
+              <th class="p-1.5 text-right">Transfer Mandiri</th>
+              <th class="p-1.5 text-right">Card / EDC</th>
+              <th class="p-1.5 text-right">Real Masuk Rek</th>
+              <th class="p-1.5 text-right text-rose-800">Potongan EDC</th>
+              <th class="p-1.5 text-right">Total Masuk Bank</th>
+            </tr>
+          </thead>
+          <tbody id="printTableInflowBody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <!-- Rekap Bulanan Potongan Bank EDC di Cetak -->
+      <div class="space-y-1.5">
+        <div class="font-extrabold text-xs text-slate-800 border-b border-slate-300 pb-1">
+          <span>4. REKAP BULANAN POTONGAN EDC (Card/EDC - Real Masuk Rekening)</span>
+        </div>
+        <table class="w-full text-left text-[10px] border border-slate-300">
+          <thead>
+            <tr class="bg-slate-100 font-bold border-b border-slate-300">
+              <th class="p-1.5">Bulan</th>
+              <th class="p-1.5 text-center">Hari Diinput</th>
+              <th class="p-1.5 text-right">Card / EDC</th>
+              <th class="p-1.5 text-right">Real Masuk Rek</th>
+              <th class="p-1.5 text-right text-rose-800">Potongan EDC</th>
+              <th class="p-1.5 text-right">Total Efektif Bank</th>
+            </tr>
+          </thead>
+          <tbody id="printTableMonthlyEdcBody" class="divide-y divide-slate-200"></tbody>
         </table>
       </div>
 
@@ -993,6 +1143,6 @@
 
   <!-- Scripts -->
   <script src="data-seed.js?v=20261006_3"></script>
-  <script src="bank.js?v=20261006_3"></script>
+  <script src="bank.js?v=20261216_2"></script>
 </body>
 </html>

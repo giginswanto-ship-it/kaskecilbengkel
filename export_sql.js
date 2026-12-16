@@ -78,6 +78,8 @@ CREATE TABLE tbl_rekap_kas (
   total_pemasukan DECIMAL(15, 2) NOT NULL DEFAULT 0.00 COMMENT 'Rumus: Penjualan SD + BM + Pemasukan Lain',
   transfer_mandiri DECIMAL(15, 2) NOT NULL DEFAULT 0.00 COMMENT 'Pembayaran pelanggan via Transfer Bank Mandiri',
   card_edc DECIMAL(15, 2) NOT NULL DEFAULT 0.00 COMMENT 'Pembayaran pelanggan via Kartu Debit / EDC',
+  real_masuk_rekening DECIMAL(15, 2) DEFAULT NULL COMMENT 'Uang real masuk ke rekening Mandiri (input manual Owner)',
+  potongan_bank_edc DECIMAL(15, 2) NOT NULL DEFAULT 0.00 COMMENT 'Selisih potongan bank / biaya mesin EDC (Card/EDC - Real Masuk Rekening)',
   penghematan_trade_in DECIMAL(15, 2) NOT NULL DEFAULT 0.00 COMMENT 'Diskon / Tukar tambah (Trade In) aki',
   biaya_operasional DECIMAL(15, 2) NOT NULL DEFAULT 0.00 COMMENT 'Total pengeluaran operasional toko / kasir',
   total_pengeluaran_kas DECIMAL(15, 2) NOT NULL DEFAULT 0.00 COMMENT 'Rumus: Transfer + EDC + Trade In + Biaya Ops',
@@ -168,7 +170,7 @@ INSERT INTO tbl_pengaturan_sistem (setting_key, setting_value, deskripsi) VALUES
     sql += `INSERT INTO tbl_rekap_kas (
   id, tanggal, kasir, saldo_awal, 
   penjualan_shop_drive, penjualan_bima_motor, pemasukan_lain, keterangan_pemasukan_lain, total_pemasukan,
-  transfer_mandiri, card_edc, penghematan_trade_in, biaya_operasional, total_pengeluaran_kas,
+  transfer_mandiri, card_edc, real_masuk_rekening, potongan_bank_edc, penghematan_trade_in, biaya_operasional, total_pengeluaran_kas,
   sisa_uang_kas_kecil, fisik_riil, selisih, sudah_diambil, catatan, created_at
 ) VALUES\n`;
 
@@ -191,7 +193,7 @@ INSERT INTO tbl_pengaturan_sistem (setting_key, setting_value, deskripsi) VALUES
       return `(${escapeSql(r.id)}, ${escapeSql(r.tanggal)}, ${escapeSql(r.kasir)}, ${Number(r.saldoAwal) || 0}, ` +
         `${Number(r.penjualanShopDrive) || 0}, ${Number(r.penjualanBimaMotor) || 0}, ${Number(r.pemasukanLain) || 0}, ` +
         `${escapeSql(r.keteranganPemasukanLain || '')}, ${Number(r.totalPemasukan) || 0}, ` +
-        `${Number(r.transferMandiri) || 0}, ${Number(r.cardEdc) || 0}, ${Number(r.penghematanTradeIn) || 0}, ` +
+        `${Number(r.transferMandiri) || 0}, ${Number(r.cardEdc) || 0}, ${(r.realMasukRekening !== null && r.realMasukRekening !== undefined && r.realMasukRekening !== '') ? Number(r.realMasukRekening) : 'NULL'}, ${(r.realMasukRekening !== null && r.realMasukRekening !== undefined && r.realMasukRekening !== '') ? ((Number(r.cardEdc) || 0) - Number(r.realMasukRekening)) : 0}, ${Number(r.penghematanTradeIn) || 0}, ` +
         `${Number(r.biayaOperasional) || 0}, ${Number(r.totalPengeluaranKas) || 0}, ` +
         `${Number(r.sisaUangKasKecil) || 0}, ${Number(r.fisikRiil) || 0}, ${Number(r.selisih) || 0}, ` +
         `${sudahDiambilInt}, ${escapeSql(r.catatan || '')}, ${escapeSql(createdAtVal)})`;
