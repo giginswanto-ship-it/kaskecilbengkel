@@ -1171,6 +1171,6 @@
     window.LARAVEL_SQL_MODE = true;
     window.BUNDLED_KAS_DATABASE = @json($initialDatabase);
   </script>
-  <script src="{{ asset('js/app.js') }}?v=20261216_laravel1"></script>
+  <script src="{{ asset('js/app.js') }}?v=20261218_clean"></script>
 </body>
 </html>

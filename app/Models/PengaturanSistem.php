@@ -48,12 +48,12 @@ class PengaturanSistem extends Model
     public static function getBankSettings(): array
     {
         $map = static::pluck('setting_value', 'setting_key');
-        $saldoAwal = (float) ($map['saldo_awal_rekening'] ?? $map['saldo_bulan_lalu'] ?? 29384422);
+        $saldoAwal = (float) ($map['saldo_awal_rekening'] ?? $map['saldo_bulan_lalu'] ?? 0);
         $saldoBulanLalu = (float) ($map['saldo_bulan_lalu'] ?? $saldoAwal);
         return [
             'saldoAwal' => $saldoAwal,
             'saldoBulanLalu' => $saldoBulanLalu,
-            'accountName' => $map['rekening_mandiri_name'] ?? 'Bank Mandiri - 1560023250204',
+            'accountName' => $map['rekening_mandiri_name'] ?? 'Rekening Bank Mandiri',
             'ownerName' => $map['owner_name'] ?? 'PT DUTARAYA BERJAYA',
             'bengkelName' => $map['bengkel_name'] ?? 'Shop & Drive & Bima Motor',
         ];

@@ -185,17 +185,17 @@ function getBankSettings() {
   if (typeof window !== 'undefined' && window.BUNDLED_KAS_DATABASE && window.BUNDLED_KAS_DATABASE.bankSettings) {
     const bs = window.BUNDLED_KAS_DATABASE.bankSettings;
     return {
-      saldoAwal: bs.saldoAwal || bs.saldoBulanLalu || 29384422,
-      saldoBulanLalu: bs.saldoBulanLalu || 29384422,
-      accountName: bs.accountName || 'Bank Mandiri - 1560023250204',
+      saldoAwal: Number(bs.saldoAwal ?? bs.saldoBulanLalu ?? 0),
+      saldoBulanLalu: Number(bs.saldoBulanLalu ?? bs.saldoAwal ?? 0),
+      accountName: bs.accountName || 'Rekening Bank Mandiri',
       ownerName: bs.ownerName || 'PT DUTARAYA BERJAYA',
       bengkelName: 'Shop & Drive & Bima Motor'
     };
   }
   return {
-    saldoAwal: 29384422,
-    saldoBulanLalu: 29384422,
-    accountName: 'Bank Mandiri - 1560023250204',
+    saldoAwal: 0,
+    saldoBulanLalu: 0,
+    accountName: 'Rekening Bank Mandiri',
     ownerName: 'PT DUTARAYA BERJAYA',
     bengkelName: 'Shop & Drive & Bima Motor'
   };
@@ -265,44 +265,7 @@ function initBankDataIfEmpty() {
       }
       return;
     }
-    const currentBankRaw = localStorage.getItem(BANK_TRANSACTIONS_KEY);
-    let currentBank = currentBankRaw ? JSON.parse(currentBankRaw) : [];
-    if (!Array.isArray(currentBank) || currentBank.length < 19) {
-      const seedTxs = (typeof BUNDLED_KAS_DATABASE !== 'undefined' && Array.isArray(BUNDLED_KAS_DATABASE.bankTransactions))
-        ? BUNDLED_KAS_DATABASE.bankTransactions : [];
-      let merged = Array.isArray(currentBank) ? [...currentBank] : [];
-      seedTxs.forEach(t => {
-        if (!merged.some(m => m.id === t.id)) merged.push(t);
-      });
-      merged.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
-      localStorage.setItem(BANK_TRANSACTIONS_KEY, JSON.stringify(merged));
-    }
-
-    const currentKasRaw = localStorage.getItem(KAS_STORAGE_KEY);
-    let currentKas = currentKasRaw ? JSON.parse(currentKasRaw) : [];
-    if (!Array.isArray(currentKas) || currentKas.length < 35) {
-      const seedKas = (typeof BUNDLED_KAS_DATABASE !== 'undefined' && Array.isArray(BUNDLED_KAS_DATABASE.records))
-        ? BUNDLED_KAS_DATABASE.records : [];
-      let mergedKas = Array.isArray(currentKas) ? [...currentKas] : [];
-      seedKas.forEach(r => {
-        if (!mergedKas.some(m => m.id === r.id || (m.tanggal === r.tanggal && m.tanggal))) mergedKas.push(r);
-      });
-      mergedKas.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
-      localStorage.setItem(KAS_STORAGE_KEY, JSON.stringify(mergedKas));
-    }
-
-    const currentSettingsRaw = localStorage.getItem(BANK_SETTINGS_KEY);
-    const currentSettings = currentSettingsRaw ? JSON.parse(currentSettingsRaw) : null;
-    if (!currentSettings || !currentSettings.saldoAwal || currentSettings.saldoAwal === 0) {
-      const initSettings = {
-        saldoAwal: 29384422,
-        saldoBulanLalu: 29384422,
-        accountName: 'Bank Mandiri - 1560023250204',
-        ownerName: 'PT DUTARAYA BERJAYA',
-        bengkelName: 'Shop & Drive & Bima Motor'
-      };
-      localStorage.setItem(BANK_SETTINGS_KEY, JSON.stringify(initSettings));
-    }
+    // Tanpa database lokal: semua data bersumber langsung dari database SQL server
   } catch (err) {
     console.warn('Inisialisasi data bank Mandiri:', err);
   }
@@ -397,9 +360,9 @@ async function syncFromKasirAndDatabase() {
 
   if (sourceSettings && !localStorage.getItem(BANK_SETTINGS_KEY)) {
     saveBankSettings({
-      saldoAwal: sourceSettings.saldoAwal || sourceSettings.saldoBulanLalu || 29384422,
-      saldoBulanLalu: sourceSettings.saldoBulanLalu || 29384422,
-      accountName: sourceSettings.accountName || 'Bank Mandiri - 1560023250204',
+      saldoAwal: Number(sourceSettings.saldoAwal ?? sourceSettings.saldoBulanLalu ?? 0),
+      saldoBulanLalu: Number(sourceSettings.saldoBulanLalu ?? sourceSettings.saldoAwal ?? 0),
+      accountName: sourceSettings.accountName || 'Rekening Bank Mandiri',
       ownerName: sourceSettings.ownerName || 'PT DUTARAYA BERJAYA',
       bengkelName: 'Shop & Drive & Bima Motor'
     });
@@ -1722,7 +1685,7 @@ function saveBankSettingsFromModal() {
   const elOwner = document.getElementById('settingBankOwnerName');
 
   const saldoAwal = parseNumber(elSaldo?.value || 0);
-  const accountName = elAcc?.value.trim() || 'Bank Mandiri - 1560023250204';
+  const accountName = elAcc?.value.trim() || 'Rekening Bank Mandiri';
   const ownerName = elOwner?.value.trim() || 'PT DUTARAYA BERJAYA';
 
   const newSettings = {

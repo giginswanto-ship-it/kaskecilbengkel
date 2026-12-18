@@ -6,6 +6,8 @@
 /storage/*.key
 /database/*.sqlite
 /database/*.sqlite-journal
+/database/*.sqlite-wal
+/database/*.sqlite-shm
 /vendor
 .env
 .env.backup
@@ -20,8 +22,16 @@ yarn-error.log
 /.idea
 /.vscode
 
-# Legacy
-node_modules/
+# Database & Data Lokal (jangan upload ke GitHub — data real ada di server)
+database_kas_bengkel.json
+database_kas_bengkel.sql
+rekening_bank_mandiri.sql
+data-seed.js
+*.sql
+*.sqlite
+*.db
+
+# OS & Temp
 .DS_Store
 Thumbs.db
 *.tmp

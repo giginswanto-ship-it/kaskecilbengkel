@@ -114,16 +114,16 @@
           </span>
         </div>
         
-        <div class="text-3xl sm:text-4xl font-black text-amber-300 tracking-tight my-2" id="cardPerkiraanSaldoBank">Rp 88.135.490</div>
+        <div class="text-3xl sm:text-4xl font-black text-amber-300 tracking-tight my-2" id="cardPerkiraanSaldoBank">Rp 0</div>
         
         <div class="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between text-xs text-blue-100/90 gap-2">
           <div>
-            Saldo Awal: <span class="font-bold text-white" id="cardSaldoAwalBank">Rp 29.384.422</span>
+            Saldo Awal: <span class="font-bold text-white" id="cardSaldoAwalBank">Rp 0</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-emerald-300 font-bold" id="cardInflowBadge">+Rp 361.877.710</span> masuk
+            <span class="text-emerald-300 font-bold" id="cardInflowBadge">+Rp 0</span> masuk
             <span class="text-slate-400">•</span>
-            <span class="text-rose-300 font-bold" id="cardOutflowBadge">-Rp 303.126.642</span> keluar
+            <span class="text-rose-300 font-bold" id="cardOutflowBadge">-Rp 0</span> keluar
             <span id="cardPotonganBankBadge" class="hidden px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/40 text-rose-200 text-[10px] font-bold">Pot. EDC: -Rp 0</span>
           </div>
         </div>
@@ -137,13 +137,13 @@
             <i class="fa-solid fa-money-bill-transfer"></i>
           </span>
         </div>
-        <div class="text-xl sm:text-2xl font-black text-blue-950 tracking-tight" id="cardTotalPenerimaanKasir">Rp 361.877.710</div>
+        <div class="text-xl sm:text-2xl font-black text-blue-950 tracking-tight" id="cardTotalPenerimaanKasir">Rp 0</div>
         <div class="text-[11px] text-slate-500 mt-1 flex flex-col gap-0.5">
           <div class="flex justify-between">
-            <span>Transfer Mandiri:</span> <b class="text-blue-800" id="cardSubTransferMandiri">Rp 58.741.090</b>
+            <span>Transfer Mandiri:</span> <b class="text-blue-800" id="cardSubTransferMandiri">Rp 0</b>
           </div>
           <div class="flex justify-between">
-            <span>Card / EDC:</span> <b class="text-indigo-800" id="cardSubCardEdc">Rp 303.136.620</b>
+            <span>Card / EDC:</span> <b class="text-indigo-800" id="cardSubCardEdc">Rp 0</b>
           </div>
           <div class="flex justify-between pt-0.5 mt-0.5 border-t border-slate-100">
             <span>Real Masuk (EDC):</span> <b class="text-emerald-700" id="cardSubRealMasuk">Belum diinput</b>
@@ -162,9 +162,9 @@
             <i class="fa-solid fa-boxes-packing"></i>
           </span>
         </div>
-        <div class="text-xl sm:text-2xl font-black text-teal-900 tracking-tight" id="cardTotalRestokBahan">Rp 214.088.716</div>
+        <div class="text-xl sm:text-2xl font-black text-teal-900 tracking-tight" id="cardTotalRestokBahan">Rp 0</div>
         <div class="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-          <span id="cardCountRestok">4 Transaksi Restok</span>
+          <span id="cardCountRestok">0 Transaksi Restok</span>
           <span class="text-teal-700 font-bold">Mengurangi Saldo</span>
         </div>
       </div>
@@ -177,10 +177,10 @@
             <i class="fa-solid fa-hand-holding-dollar"></i>
           </span>
         </div>
-        <div class="text-xl sm:text-2xl font-black text-rose-900 tracking-tight" id="cardTotalPenarikanLain">Rp 89.037.926</div>
+        <div class="text-xl sm:text-2xl font-black text-rose-900 tracking-tight" id="cardTotalPenarikanLain">Rp 0</div>
         <div class="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-          <span id="cardCountPenarikan">15 Penarikan</span>
-          <span id="cardPendingValidationBadge" class="text-amber-700 font-bold">1 Perlu Validasi</span>
+          <span id="cardCountPenarikan">0 Penarikan</span>
+          <span id="cardPendingValidationBadge" class="text-emerald-700 font-bold">Semua Tervalidasi</span>
         </div>
       </div>
 
@@ -243,7 +243,7 @@
               <i class="fa-solid fa-boxes-packing"></i>
             </span>
             <span>1. Pengeluaran Restok & Pembelian Bahan</span>
-            <span id="badgeTabRestokCount" class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[11px] font-bold">4</span>
+            <span id="badgeTabRestokCount" class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[11px] font-bold">0</span>
           </button>
 
           <!-- Tab 2: Penarikan Keperluan Lain -->
@@ -252,7 +252,7 @@
               <i class="fa-solid fa-hand-holding-dollar"></i>
             </span>
             <span>2. Penarikan Keperluan Lain</span>
-            <span id="badgeTabPenarikanCount" class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">15</span>
+            <span id="badgeTabPenarikanCount" class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">0</span>
           </button>
 
           <!-- Tab 3: Pemasukan Kasir (Transfer Mandiri + EDC) -->
@@ -261,7 +261,7 @@
               <i class="fa-solid fa-money-bill-transfer"></i>
             </span>
             <span>3. Penerimaan Non-Tunai Kasir (Transfer & EDC)</span>
-            <span id="badgeTabInflowCount" class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">36</span>
+            <span id="badgeTabInflowCount" class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">0</span>
           </button>
         </div>
 
@@ -304,53 +304,10 @@
               </tr>
             </thead>
             <tbody id="tableBodyRestok" class="divide-y divide-slate-100 bg-white">
-              <tr class="hover:bg-teal-50/50 transition">
-                <td class="py-2.5 px-3 text-center text-slate-400 font-bold">1</td>
-                <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">28 Sep 2026</td>
-                <td class="py-2.5 px-3"><span class="font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">AOP</span></td>
-                <td class="py-2.5 px-3 font-medium text-slate-700">Barang dagangan Shop And Drive</td>
-                <td class="py-2.5 px-3 text-slate-400 italic">-</td>
-                <td class="py-2.5 px-3 text-right font-black text-slate-900">Rp 31.743.686</td>
-                <td class="py-2.5 px-3 text-center"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"><i class="fa-solid fa-circle-check"></i> Disetujui</span></td>
-                <td class="py-2.5 px-3 text-center"><button class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg" onclick="editBankTransaction('RESTOK-1791247927128')"><i class="fa-solid fa-pen-to-square"></i></button></td>
-              </tr>
-              <tr class="hover:bg-teal-50/50 transition">
-                <td class="py-2.5 px-3 text-center text-slate-400 font-bold">2</td>
-                <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">21 Sep 2026</td>
-                <td class="py-2.5 px-3"><span class="font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">AOP</span></td>
-                <td class="py-2.5 px-3 font-medium text-slate-700">Barang dagangan Shop And Drive</td>
-                <td class="py-2.5 px-3 text-slate-400 italic">-</td>
-                <td class="py-2.5 px-3 text-right font-black text-slate-900">Rp 58.324.089</td>
-                <td class="py-2.5 px-3 text-center"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"><i class="fa-solid fa-circle-check"></i> Disetujui</span></td>
-                <td class="py-2.5 px-3 text-center"><button class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg" onclick="editBankTransaction('RESTOK-1789953299477')"><i class="fa-solid fa-pen-to-square"></i></button></td>
-              </tr>
-              <tr class="hover:bg-teal-50/50 transition">
-                <td class="py-2.5 px-3 text-center text-slate-400 font-bold">3</td>
-                <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">14 Sep 2026</td>
-                <td class="py-2.5 px-3"><span class="font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">AOP</span></td>
-                <td class="py-2.5 px-3 font-medium text-slate-700">Barang dagangan Shop & Drive</td>
-                <td class="py-2.5 px-3 text-slate-400 italic">-</td>
-                <td class="py-2.5 px-3 text-right font-black text-slate-900">Rp 66.297.436</td>
-                <td class="py-2.5 px-3 text-center"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"><i class="fa-solid fa-circle-check"></i> Disetujui</span></td>
-                <td class="py-2.5 px-3 text-center"><button class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg" onclick="editBankTransaction('RESTOK-1789953644394')"><i class="fa-solid fa-pen-to-square"></i></button></td>
-              </tr>
-              <tr class="hover:bg-teal-50/50 transition">
-                <td class="py-2.5 px-3 text-center text-slate-400 font-bold">4</td>
-                <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">06 Sep 2026</td>
-                <td class="py-2.5 px-3"><span class="font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">AOP</span></td>
-                <td class="py-2.5 px-3 font-medium text-slate-700">Belanja Barang Dagangan</td>
-                <td class="py-2.5 px-3 text-slate-400 italic">-</td>
-                <td class="py-2.5 px-3 text-right font-black text-slate-900">Rp 57.723.505</td>
-                <td class="py-2.5 px-3 text-center"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"><i class="fa-solid fa-circle-check"></i> Disetujui</span></td>
-                <td class="py-2.5 px-3 text-center"><button class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg" onclick="editBankTransaction('RESTOK-1789956528819')"><i class="fa-solid fa-pen-to-square"></i></button></td>
-              </tr>
+              <!-- Dynamically rendered from SQL database -->
             </tbody>
             <tfoot id="tableFootRestok" class="bg-teal-50/80 font-black text-teal-950 border-t-2 border-teal-200">
-              <tr>
-                <td colspan="5" class="py-3 px-3 text-right uppercase tracking-wider text-xs">Total Restok Bahan:</td>
-                <td class="py-3 px-3 text-right text-sm font-black text-teal-950">Rp 214.088.716</td>
-                <td colspan="2" class="py-3 px-3 text-center text-[11px] text-teal-700">4 Transaksi</td>
-              </tr>
+              <!-- Dynamically rendered grand total -->
             </tfoot>
           </table>
         </div>
@@ -571,17 +528,17 @@
 
         <div class="bg-white/10 rounded-xl p-3 border border-white/10 text-center">
           <div class="text-[11px] text-blue-200 uppercase font-bold">Total Inflow Bank</div>
-          <div class="text-base font-black text-emerald-400" id="summaryTotalInflow">+Rp 361.877.710</div>
+          <div class="text-base font-black text-emerald-400" id="summaryTotalInflow">+Rp 0</div>
         </div>
 
         <div class="bg-white/10 rounded-xl p-3 border border-white/10 text-center">
           <div class="text-[11px] text-blue-200 uppercase font-bold">Total Outflow Bank</div>
-          <div class="text-base font-black text-rose-400" id="summaryTotalOutflow">-Rp 303.126.642</div>
+          <div class="text-base font-black text-rose-400" id="summaryTotalOutflow">-Rp 0</div>
         </div>
 
         <div class="bg-amber-400/20 rounded-xl p-3 border border-amber-400/40 text-center">
           <div class="text-[11px] text-amber-300 uppercase font-black">Perkiraan Saldo Akhir</div>
-          <div class="text-lg font-black text-amber-300" id="summaryPerkiraanSaldo">Rp 88.135.490</div>
+          <div class="text-lg font-black text-amber-300" id="summaryPerkiraanSaldo">Rp 0</div>
         </div>
       </div>
     </div>
@@ -1147,6 +1104,6 @@
     window.LARAVEL_SQL_MODE = true;
     window.BUNDLED_KAS_DATABASE = @json($initialDatabase);
   </script>
-  <script src="{{ asset('js/bank.js') }}?v=20261216_laravel1"></script>
+  <script src="{{ asset('js/bank.js') }}?v=20261218_clean"></script>
 </body>
 </html>
